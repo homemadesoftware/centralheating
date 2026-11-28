@@ -83,7 +83,7 @@ multiple sends. The full field list comfortably fits under the link MTU.
 |-----|---------|
 | `boot-id` | The boot this command targets — must match the Pico's own current `boot-id` (see the outbound table above) for the command to be actionable at all. A mismatch, including a command left over from before the Pico's last reboot, is silently treated as nothing to apply. |
 | `desired-state` | The state the hub wants applied for hot water — see vocabulary below |
-| `zone-boost-1`..`zone-boost-5` | Per-zone temporary override, one line per zone — see "Zone boost" below |
+| `zone-boost-1`..`zone-boost-5` | Per-zone temporary override duration, one line per zone — see "Zone boost" below |
 | `desired-state-id` | Opaque, fixed-width token identifying this *entire* inbound block (hot water + all 5 zone boosts, as one atomic snapshot — not one id per field) — a zero-padded epoch-millisecond timestamp followed directly by a GUID (no separator), assigned when the block is written (not necessarily an S3/bucket version id — may be *generated from* one, but the Pico shouldn't assume the two are interchangeable) |
 
 Unknown keys are ignored rather than treated as an error, so the format can
@@ -104,12 +104,13 @@ different from "the hub actively wants it off":
 
 ### Zone boost
 
-`zone-boost-1`..`zone-boost-5` each carry an epoch-millisecond timestamp:
-`0` (or absent) means "not boosted," any other value means "force this
-zone's output on until this timestamp, regardless of its thermostat
-input." Unlike hot water there's no tri-state — a zone is either boosted
-until a specific time, or it isn't; there's no separate "actively force
-off" state, since a non-boosted zone already just follows its thermostat.
+`zone-boost-1`..`zone-boost-5` each carry a duration in **milliseconds**,
+not a timestamp: `0` (or absent) means "not boosted," any other value
+means "force this zone's output on for this many milliseconds from when
+this block is actually applied." Unlike hot water there's no tri-state —
+a zone is either boosted for some stretch of time, or it isn't; there's
+no separate "actively force off" state, since a non-boosted zone already
+just follows its thermostat.
 
 This is the network equivalent of a temporary comfort boost: "turn this
 room's heating on for the next little while, whatever the thermostat
@@ -119,14 +120,27 @@ coexist via `provideHotwaterUntil`) rather than replacing it — so a zone
 already called for heat by its own thermostat is unaffected, and a boost
 on a satisfied zone simply forces it on for the remaining duration.
 
-**Expiry is Pico-owned, not hub-owned.** The Pico compares the timestamp
-against its own RTC and reverts to pure thermostat passthrough once it
-passes, the same way `provideHotwaterUntil` already works — the hub
+**Deliberately a duration, not an absolute until-timestamp.** An absolute
+timestamp would be minted on the hub/Lambda's clock (UTC) and would have
+to be compared against the Pico's own RTC — which is set by hand via the
+button UI, with no NTP sync and no enforced timezone, so the two clocks
+can silently disagree (e.g. by exactly one hour across a BST transition).
+A duration sidesteps that entirely: the Pico applies it exactly once (the
+same `boot-id` + highest-`desired-state-id`-wins gating as any other
+write — see "Processing model" below) by adding it to its own current
+time, exactly the way `StartHotWater()` already computes
+`provideHotwaterUntil` via `AddSecondsToDateTime`. From that point on the
+expiry check only ever compares the Pico's clock against itself.
+
+**Expiry is Pico-owned, not hub-owned.** Once applied, the Pico reverts to
+pure thermostat passthrough when its own clock passes the computed
+until-time, the same way `provideHotwaterUntil` already works — the hub
 doesn't need to send a follow-up "turn it off now" command, and the boost
-behaves correctly for its full duration even if the hub/AWS becomes
-unreachable partway through. Cancelling early is just a new block with
-that zone's value set back to `0` (same `desired-state-id` versioning
-rules apply as to any other write).
+runs for its full duration even if the hub/AWS becomes unreachable partway
+through. Cancelling early is just a new block with that zone's value set
+back to `0` (same `desired-state-id` versioning rules apply as to any
+other write) — the Pico clears the zone's stored until-time rather than
+leaving the old one to run out.
 
 Zone numbering is the same `z1`..`z5` used in the outbound table — no
 separate zone-id scheme. Room-name mapping (which zone is the living

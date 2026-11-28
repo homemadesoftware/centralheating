@@ -5,6 +5,7 @@
 #include "MyLittleParser.h"
 
 #define MAX_BOOT_ID_LENGTH 64
+#define ZONE_BOOST_VALUE_BUFFER_SIZE 32
 
 typedef struct tagDesiredStateBlockParsingState
 {
@@ -13,6 +14,7 @@ typedef struct tagDesiredStateBlockParsingState
 	unsigned char* parsedDesiredState;
 	int parsedDesiredStateMaxLength;
 	unsigned char parsedBootId[MAX_BOOT_ID_LENGTH];
+	long* parsedZoneBoostDurationMs;
 
 } DesiredStateBlockParsingState;
 
@@ -26,18 +28,24 @@ bool ParseDesiredStateBlock(
 	unsigned char* parsedDesiredStateId,
 	int parsedDesiredStateIdMaxLength,
 	unsigned char* parsedDesiredState,
-	int parsedDesiredStateMaxLength)
+	int parsedDesiredStateMaxLength,
+	long* parsedZoneBoostDurationMs)
 {
 	DesiredStateBlockParsingState blockParsingState;
 	blockParsingState.parsedDesiredStateId = parsedDesiredStateId;
 	blockParsingState.parsedDesiredStateIdMaxLength = parsedDesiredStateIdMaxLength;
 	blockParsingState.parsedDesiredState = parsedDesiredState;
 	blockParsingState.parsedDesiredStateMaxLength = parsedDesiredStateMaxLength;
+	blockParsingState.parsedZoneBoostDurationMs = parsedZoneBoostDurationMs;
 
 	// Initialise these in case we cannot parse anything.
 	blockParsingState.parsedDesiredState[0] = 0;
 	blockParsingState.parsedDesiredStateId[0] = 0;
 	blockParsingState.parsedBootId[0] = 0;
+	for (int i = 0; i < DESIRED_STATE_ZONE_COUNT; ++i)
+	{
+		blockParsingState.parsedZoneBoostDurationMs[i] = 0;
+	}
 
 	const unsigned char* delimiters = "\n\r";
 	ParserState s;
@@ -78,6 +86,7 @@ void ParseLine(unsigned char* line, DesiredStateBlockParsingState* parsingState)
 	bool nextTokenIsState = false;
 	bool nextTokenIsStateId = false;
 	bool nextTokenIsBootId = false;
+	int nextTokenIsZoneBoostIndex = 0; // 1-based zone awaiting its value; 0 = none pending
 
 	while (Next(&s))
 	{
@@ -92,6 +101,16 @@ void ParseLine(unsigned char* line, DesiredStateBlockParsingState* parsingState)
 		else if (strncmp("boot-id", s.currentToken, s.currentTokenLength) == 0)
 		{
 			nextTokenIsBootId = true;
+		}
+		// "zone-boost-" + a single digit, e.g. "zone-boost-1" - a prefix
+		// match (not the exact-token trick the three checks above use)
+		// since the digit varies; the length check keeps it to one digit,
+		// which comfortably covers DESIRED_STATE_ZONE_COUNT today.
+		else if (s.currentTokenLength == 12
+			&& strncmp("zone-boost-", s.currentToken, 11) == 0
+			&& s.currentToken[11] >= '1' && s.currentToken[11] <= '9')
+		{
+			nextTokenIsZoneBoostIndex = s.currentToken[11] - '0';
 		}
 		else if (nextTokenIsState)
 		{
@@ -116,6 +135,16 @@ void ParseLine(unsigned char* line, DesiredStateBlockParsingState* parsingState)
 				MAX_BOOT_ID_LENGTH,
 				"%.*s", s.currentTokenLength, s.currentToken);
 			nextTokenIsBootId = false;
+		}
+		else if (nextTokenIsZoneBoostIndex > 0)
+		{
+			if (nextTokenIsZoneBoostIndex <= DESIRED_STATE_ZONE_COUNT)
+			{
+				unsigned char valueBuffer[ZONE_BOOST_VALUE_BUFFER_SIZE];
+				snprintf(valueBuffer, sizeof(valueBuffer), "%.*s", s.currentTokenLength, s.currentToken);
+				parsingState->parsedZoneBoostDurationMs[nextTokenIsZoneBoostIndex - 1] = atol((char*)valueBuffer);
+			}
+			nextTokenIsZoneBoostIndex = 0;
 		}
 	}
 }

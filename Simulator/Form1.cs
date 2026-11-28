@@ -19,6 +19,16 @@ namespace CentralHeatingEmulator
         bool heartShown = true;
         List<byte> inputBuffer = new List<byte>();
         string lastKnownBootId = "";
+
+        // In-memory mirror of the one desired-state document the real
+        // Command Centre serves (DesiredStateDocument.cs) - txtDesiredState
+        // always reflects this in full, same field order, so the three
+        // hot-water buttons and the zone-boost controls below compose onto
+        // the same block instead of clobbering each other's fields.
+        const int ZoneCount = 5;
+        const long ZoneBoostDurationMs = 30 * 60 * 1000;
+        string currentHotWaterDesiredState = "none";
+        long[] zoneBoostDurationMs = new long[ZoneCount];
         EmulatedHardwareManager hardwareManager = new EmulatedHardwareManager();
 
         // CH output constants
@@ -156,6 +166,8 @@ namespace CentralHeatingEmulator
             picHeart.Visible = false;
             lblDisplay.Text = "";
             lastKnownBootId = "";
+            currentHotWaterDesiredState = "none";
+            Array.Clear(zoneBoostDurationMs, 0, zoneBoostDurationMs.Length);
 
             btnPowerOn.Enabled = true;
             btnPowerOff.Enabled = false;
@@ -324,7 +336,45 @@ namespace CentralHeatingEmulator
 
         private void SetDesiredState(string desiredState)
         {
-            txtDesiredState.Text = "boot-id " + lastKnownBootId + "\r\ndesired-state " + desiredState + "\r\ndesired-state-id " + GenerateDesiredStateId() + "\r\n";
+            currentHotWaterDesiredState = desiredState;
+            RebuildDesiredStateText();
+        }
+
+        // zoneNumber is 1-5, same numbering as QUACK's z1..z5/zone-boost-1..5.
+        // Duration, not an absolute timestamp - see QUACK.md's "Zone boost"
+        // section and DesiredStateDocument.cs: the Pico applies this once,
+        // off its own clock, so there's no UTC/local timezone mismatch to
+        // worry about here either.
+        private void SetZoneBoost(int zoneNumber, bool cancel)
+        {
+            zoneBoostDurationMs[zoneNumber - 1] = cancel ? 0 : ZoneBoostDurationMs;
+            RebuildDesiredStateText();
+        }
+
+        // Mirrors DesiredStateDocument.Serialize()'s field order exactly,
+        // so anything pasted out of here looks like a real Command Centre
+        // document.
+        private void RebuildDesiredStateText()
+        {
+            StringBuilder text = new StringBuilder();
+            text.Append("boot-id ").Append(lastKnownBootId).Append("\r\n");
+            text.Append("desired-state ").Append(currentHotWaterDesiredState).Append("\r\n");
+            for (int i = 0; i < ZoneCount; ++i)
+            {
+                text.Append("zone-boost-").Append(i + 1).Append(' ').Append(zoneBoostDurationMs[i]).Append("\r\n");
+            }
+            text.Append("desired-state-id ").Append(GenerateDesiredStateId()).Append("\r\n");
+            txtDesiredState.Text = text.ToString();
+        }
+
+        private void btnZoneBoost_Click(object sender, EventArgs e)
+        {
+            SetZoneBoost((int)numZoneBoost.Value, false);
+        }
+
+        private void btnZoneBoostCancel_Click(object sender, EventArgs e)
+        {
+            SetZoneBoost((int)numZoneBoost.Value, true);
         }
 
         // Pulled out of the Pico's own outbound status packet, so the desired

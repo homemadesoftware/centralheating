@@ -212,17 +212,18 @@ public static class Routes
                     return Results.BadRequest($"zone must be between 1 and {DesiredStateDocument.ZoneCount}");
                 }
 
-                // Duration is fixed server-side rather than client-supplied
-                // - see QUACK.md's "Zone boost" section for why expiry is
-                // Pico-owned, not hub-owned: once this write lands, the
-                // Pico reverts the zone on its own when the timestamp
-                // passes, with no further involvement from this endpoint.
-                var untilMs = request.Cancel ? 0 : DateTimeOffset.UtcNow.AddMinutes(ZoneBoostMinutes).ToUnixTimeMilliseconds();
+                // Duration is fixed server-side rather than client-supplied,
+                // and is a length of time, not a target timestamp - see
+                // QUACK.md's "Zone boost" section: the Pico applies it once,
+                // counting from its own clock, so expiry is Pico-owned and
+                // never depends on comparing this Lambda's UTC clock against
+                // the Pico's separately-set RTC.
+                var durationMs = request.Cancel ? 0 : ZoneBoostMinutes * 60_000L;
 
                 var desiredStateId = await UpdateDesiredStateAsync(bucket, key, doc =>
                 {
                     doc.BootId = request.BootId;
-                    doc.ZoneBoostUntilMs[zone - 1] = untilMs;
+                    doc.ZoneBoostDurationMs[zone - 1] = durationMs;
                 });
 
                 return Results.Text(desiredStateId, "text/plain");
