@@ -82,25 +82,56 @@ multiple sends. The full field list comfortably fits under the link MTU.
 | Key | Meaning |
 |-----|---------|
 | `boot-id` | The boot this command targets — must match the Pico's own current `boot-id` (see the outbound table above) for the command to be actionable at all. A mismatch, including a command left over from before the Pico's last reboot, is silently treated as nothing to apply. |
-| `desired-state` | The state the hub wants applied — see vocabulary below |
-| `desired-state-id` | Opaque, fixed-width token identifying this desired state — a zero-padded epoch-millisecond timestamp followed directly by a GUID (no separator), assigned when the state is written (not necessarily an S3/bucket version id — may be *generated from* one, but the Pico shouldn't assume the two are interchangeable) |
+| `desired-state` | The state the hub wants applied for hot water — see vocabulary below |
+| `zone-boost-1`..`zone-boost-5` | Per-zone temporary override, one line per zone — see "Zone boost" below |
+| `desired-state-id` | Opaque, fixed-width token identifying this *entire* inbound block (hot water + all 5 zone boosts, as one atomic snapshot — not one id per field) — a zero-padded epoch-millisecond timestamp followed directly by a GUID (no separator), assigned when the block is written (not necessarily an S3/bucket version id — may be *generated from* one, but the Pico shouldn't assume the two are interchangeable) |
 
 Unknown keys are ignored rather than treated as an error, so the format can
 grow without breaking older firmware.
 
 ### `desired-state` vocabulary
 
-The only desired state right now is hot water boost — the network
-equivalent of someone pressing the physical hot water button
-(`StartHotWater()` in `Common/CentralHeating.c`). It's a tri-state, not a
-boolean, because "the hub has no opinion" is meaningfully different from
-"the hub actively wants it off":
+Hot water boost — the network equivalent of someone pressing the physical
+hot water button (`StartHotWater()` in `Common/CentralHeating.c`). It's a
+tri-state, not a boolean, because "the hub has no opinion" is meaningfully
+different from "the hub actively wants it off":
 
 | Value | Meaning |
 |-------|---------|
 | `none` | The hub isn't overriding anything — hot water is left to the Pico's own local state (physical button, existing boost timer) |
 | `on` | The hub wants hot water boost switched on |
 | `off` | The hub wants hot water boost switched off (e.g. "we think the water is hot enough") |
+
+### Zone boost
+
+`zone-boost-1`..`zone-boost-5` each carry an epoch-millisecond timestamp:
+`0` (or absent) means "not boosted," any other value means "force this
+zone's output on until this timestamp, regardless of its thermostat
+input." Unlike hot water there's no tri-state — a zone is either boosted
+until a specific time, or it isn't; there's no separate "actively force
+off" state, since a non-boosted zone already just follows its thermostat.
+
+This is the network equivalent of a temporary comfort boost: "turn this
+room's heating on for the next little while, whatever the thermostat
+says." The boosted zone's output ORs with its physical thermostat input
+(mirroring exactly how hot water's physical button and network boost
+coexist via `provideHotwaterUntil`) rather than replacing it — so a zone
+already called for heat by its own thermostat is unaffected, and a boost
+on a satisfied zone simply forces it on for the remaining duration.
+
+**Expiry is Pico-owned, not hub-owned.** The Pico compares the timestamp
+against its own RTC and reverts to pure thermostat passthrough once it
+passes, the same way `provideHotwaterUntil` already works — the hub
+doesn't need to send a follow-up "turn it off now" command, and the boost
+behaves correctly for its full duration even if the hub/AWS becomes
+unreachable partway through. Cancelling early is just a new block with
+that zone's value set back to `0` (same `desired-state-id` versioning
+rules apply as to any other write).
+
+Zone numbering is the same `z1`..`z5` used in the outbound table — no
+separate zone-id scheme. Room-name mapping (which zone is the living
+room, etc.) is a display-only concern for whatever's calling this API;
+nothing on the wire or in firmware knows zones by name.
 
 ## Processing model
 
