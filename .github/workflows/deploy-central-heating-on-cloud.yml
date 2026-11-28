@@ -26,9 +26,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # --provenance=false --sbom=false: recent Docker/Buildx versions
+      # default to attaching provenance/SBOM attestations, which turns the
+      # pushed image into an OCI image index with extra attestation
+      # manifests. Lambda's UpdateFunctionCode doesn't understand that
+      # format ("image manifest, config or layer media type ... is not
+      # supported") - it needs a plain single-manifest image, which is
+      # what these flags restore.
       - name: Build image
         working-directory: central-heating-on-cloud/CentralHeatingOnCloud.Lambda
-        run: docker build -t "$ECR_REPOSITORY:${{ github.sha }}" .
+        run: docker build --provenance=false --sbom=false -t "$ECR_REPOSITORY:${{ github.sha }}" .
 
       # PRs stop here — build-only sanity check, no AWS credentials involved.
       # Infra changes (new bucket, new Lambda, new IAM policy) are applied by
