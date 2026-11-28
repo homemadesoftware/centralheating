@@ -14,9 +14,13 @@ const POLL_INTERVAL_MS = 15000;
 const ZONE_KEYS = ["z1", "z2", "z3", "z4", "z5"];
 const ACTUATOR_KEYS = ["o1", "o2", "o3", "o4", "o5", "o6", "hw", "boiler"];
 
-// Zone numbering (1-5) is the wire protocol (QUACK.md) - these names are
-// display-only. Fill in with the actual room for each zone.
-const ZONE_ROOM_NAMES = ["Zone 1", "Zone 2", "Zone 3", "Zone 4", "Zone 5"];
+// Zone numbering is the wire protocol (QUACK.md); these names are
+// display-only, per ProcessHeating()'s actual zone->output wiring
+// (Common/CentralHeating.c): z1 drives o1+o2 (entrance+living room are on
+// one zone input), z2->o3, z3->o4, z4->o5. Zone 5 (->o6) has no room wired
+// to it yet, so it's left out of this list entirely - the UI only ever
+// offers as many boost rows as this array has entries.
+const ZONE_ROOM_NAMES = ["Entrance + Living room", "Kids bedrooms", "Master bedroom", "Study"];
 
 // Upper bound (exclusive) for each band, checked in order.
 const TEMPERATURE_BANDS = [
