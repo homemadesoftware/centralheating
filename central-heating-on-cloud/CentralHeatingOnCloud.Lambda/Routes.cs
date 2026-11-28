@@ -15,6 +15,9 @@ public static class Routes
     private static readonly AmazonDynamoDBClient DynamoDb = new();
     private static readonly AmazonS3Client S3 = new();
 
+    private const int MaxDesiredStateWriteAttempts = 3;
+    private const int ZoneBoostMinutes = 30;
+
     public static void MapAll(WebApplication app)
     {
         MapStatusIngest(app);
@@ -172,11 +175,17 @@ public static class Routes
         });
     }
 
-    // Accepts the new desired-state value as JSON from the future Android
-    // app, assigns a new desired-state-id, and overwrites the single
-    // desired-state object in S3 (still no bucket versioning - see s3.tf).
-    // Fully decoupled from the read path above - the hub just sees a new
-    // object next time it polls, with no idea a write even happened.
+    // Accepts a partial update to the desired state as JSON from the
+    // future Android app and merges it into the single desired-state
+    // object in S3 (still no bucket versioning - see s3.tf) via
+    // UpdateDesiredStateAsync below. "Desired state" is one concept - the
+    // state the hub wants the Pico to converge to - covering both hot
+    // water and all 5 zones; this is deliberately one endpoint for all of
+    // it rather than a separate route per axis, since a request only ever
+    // touches one part of it at a time: either DesiredState (hot water) or
+    // Zone (+ optional Cancel) is set, never both. Fully decoupled from the
+    // read path above - the hub just sees a new object next time it polls,
+    // with no idea a write even happened.
     //
     // Requires the target boot-id (see QUACK.md) so the Pico only acts on a
     // command issued against its current boot - the app is expected to have
@@ -191,15 +200,86 @@ public static class Routes
 
         app.MapPost("/desired-state", async (SetDesiredStateRequest request) =>
         {
-            if (request.DesiredState is not ("none" or "on" or "off"))
-            {
-                return Results.BadRequest("desired-state must be one of: none, on, off");
-            }
-
             if (string.IsNullOrWhiteSpace(request.BootId))
             {
                 return Results.BadRequest("boot-id is required - read it off GET /status/latest first");
             }
+
+            if (request.Zone is int zone)
+            {
+                if (zone is < 1 or > DesiredStateDocument.ZoneCount)
+                {
+                    return Results.BadRequest($"zone must be between 1 and {DesiredStateDocument.ZoneCount}");
+                }
+
+                // Duration is fixed server-side rather than client-supplied
+                // - see QUACK.md's "Zone boost" section for why expiry is
+                // Pico-owned, not hub-owned: once this write lands, the
+                // Pico reverts the zone on its own when the timestamp
+                // passes, with no further involvement from this endpoint.
+                var untilMs = request.Cancel ? 0 : DateTimeOffset.UtcNow.AddMinutes(ZoneBoostMinutes).ToUnixTimeMilliseconds();
+
+                var desiredStateId = await UpdateDesiredStateAsync(bucket, key, doc =>
+                {
+                    doc.BootId = request.BootId;
+                    doc.ZoneBoostUntilMs[zone - 1] = untilMs;
+                });
+
+                return Results.Text(desiredStateId, "text/plain");
+            }
+
+            if (request.DesiredState is string desiredState)
+            {
+                if (desiredState is not ("none" or "on" or "off"))
+                {
+                    return Results.BadRequest("desired-state must be one of: none, on, off");
+                }
+
+                var desiredStateId = await UpdateDesiredStateAsync(bucket, key, doc =>
+                {
+                    doc.BootId = request.BootId;
+                    doc.HotWater = desiredState;
+                });
+
+                return Results.Text(desiredStateId, "text/plain");
+            }
+
+            return Results.BadRequest("Provide either desired-state (hot water) or zone (zone boost) to update.");
+        });
+    }
+
+    // Shared read-modify-write for every route that changes part of the
+    // desired-state object: GET the current object (404 treated as "no
+    // object yet, start from an all-off default" - mirrors the Pico's own
+    // "404 is a valid empty state" handling), apply the caller's mutation,
+    // mint a fresh desired-state-id for the whole regenerated document, and
+    // PutObject conditional on the ETag just read. A 412 means someone else
+    // wrote in between (another zone boost, a concurrent hot-water toggle)
+    // - retry the whole thing rather than clobbering it. No DynamoDB lock
+    // table needed: S3's native conditional-write support (If-Match) is a
+    // real compare-and-swap against the object itself, and contention here
+    // is close to zero (one household, at most a couple of phones).
+    private static async Task<string> UpdateDesiredStateAsync(string bucket, string key, Action<DesiredStateDocument> mutate)
+    {
+        for (var attempt = 1; attempt <= MaxDesiredStateWriteAttempts; attempt++)
+        {
+            DesiredStateDocument document;
+            string? etag;
+
+            try
+            {
+                var existing = await S3.GetObjectAsync(bucket, key);
+                using var reader = new StreamReader(existing.ResponseStream);
+                document = DesiredStateDocument.Parse(await reader.ReadToEndAsync());
+                etag = existing.ETag;
+            }
+            catch (AmazonS3Exception ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                document = new DesiredStateDocument();
+                etag = null;
+            }
+
+            mutate(document);
 
             // Epoch milliseconds, zero-padded to a fixed width so plain
             // string comparison agrees with numeric order, plus a GUID
@@ -208,23 +288,51 @@ public static class Routes
             // 16 digits comfortably outlives epoch-ms (until the year 5138).
             var desiredStateId = $"{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds():D16}{Guid.NewGuid():N}";
 
-            var content = $"boot-id {request.BootId}\ndesired-state {request.DesiredState}\ndesired-state-id {desiredStateId}\n";
-
-            await S3.PutObjectAsync(new PutObjectRequest
+            var putRequest = new PutObjectRequest
             {
                 BucketName = bucket,
                 Key = key,
-                ContentBody = content,
-            });
+                ContentBody = document.Serialize(desiredStateId),
+            };
 
-            return Results.Text(desiredStateId, "text/plain");
-        });
+            if (etag != null)
+            {
+                putRequest.IfMatch = etag;
+            }
+            else
+            {
+                // Fail rather than silently overwriting a write that landed
+                // between our GetObject 404 and this PutObject.
+                putRequest.IfNoneMatch = "*";
+            }
+
+            try
+            {
+                await S3.PutObjectAsync(putRequest);
+                return desiredStateId;
+            }
+            catch (AmazonS3Exception ex) when (ex.StatusCode == System.Net.HttpStatusCode.PreconditionFailed && attempt < MaxDesiredStateWriteAttempts)
+            {
+                // Someone else wrote in between - loop back and retry
+                // against whatever is there now.
+            }
+        }
+
+        throw new InvalidOperationException($"Failed to update desired-state after {MaxDesiredStateWriteAttempts} attempts due to concurrent writes.");
     }
 }
 
 // JSON property names mirror QUACK.md's own field names (boot-id,
 // desired-state) rather than being camelCased, so the app can pass through
 // values it read verbatim from GET /status/latest without translating keys.
+// DesiredState and Zone are both optional, and mutually exclusive in
+// practice - a single request updates one part of the overall desired
+// state (hot water, via DesiredState, or one zone boost, via Zone), never
+// both. Zone is the same 1-5 numbering as QUACK's z1..z5/zone-boost-1..5 -
+// no separate zone-id scheme. Cancel only applies alongside Zone, and
+// defaults to false so a normal boost request can omit it entirely.
 public record SetDesiredStateRequest(
-    [property: System.Text.Json.Serialization.JsonPropertyName("desired-state")] string DesiredState,
-    [property: System.Text.Json.Serialization.JsonPropertyName("boot-id")] string BootId);
+    [property: System.Text.Json.Serialization.JsonPropertyName("boot-id")] string BootId,
+    [property: System.Text.Json.Serialization.JsonPropertyName("desired-state")] string? DesiredState = null,
+    [property: System.Text.Json.Serialization.JsonPropertyName("zone")] int? Zone = null,
+    [property: System.Text.Json.Serialization.JsonPropertyName("cancel")] bool Cancel = false);

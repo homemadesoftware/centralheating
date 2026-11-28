@@ -1,17 +1,22 @@
-// Talks to the two existing app-facing endpoints on this same API - see
-// Routes.cs (MapLatestStatus/MapSetDesiredState) and QUACK.md for the field
-// names below (hotwater, boot-id, fulfilled-state-id, received_at).
+// Talks to the two app-facing endpoints on this same API - see Routes.cs
+// (MapLatestStatus/MapSetDesiredState) and QUACK.md for the field names
+// below (hotwater, boot-id, fulfilled-state-id, received_at,
+// zone-boost-1..5). /desired-state is one endpoint for the whole desired
+// state - a request sets either DesiredState (hot water) or Zone/Cancel
+// (a zone boost), never both.
 //
 // The API key is entered on first use and kept in this device's
 // localStorage (see API_KEY_STORAGE_KEY below) - never hardcoded here, so
 // there's nothing sensitive in this file itself.
 
 const API_KEY_STORAGE_KEY = "centralheating.apiKey";
-const PENDING_STORAGE_KEY = "centralheating.pendingDesiredStateId";
-const LAST_CONFIRMED_STORAGE_KEY = "centralheating.lastConfirmed";
 const POLL_INTERVAL_MS = 15000;
 const ZONE_KEYS = ["z1", "z2", "z3", "z4", "z5"];
 const ACTUATOR_KEYS = ["o1", "o2", "o3", "o4", "o5", "o6", "hw", "boiler"];
+
+// Zone numbering (1-5) is the wire protocol (QUACK.md) - these names are
+// display-only. Fill in with the actual room for each zone.
+const ZONE_ROOM_NAMES = ["Zone 1", "Zone 2", "Zone 3", "Zone 4", "Zone 5"];
 
 // Upper bound (exclusive) for each band, checked in order.
 const TEMPERATURE_BANDS = [
@@ -38,6 +43,7 @@ const elScreenZones = document.getElementById("screen-zones");
 const elScreenActuators = document.getElementById("screen-actuators");
 const elBoost = document.getElementById("boost");
 const elCancel = document.getElementById("cancel");
+const elZoneBoosts = document.getElementById("zone-boost-rows");
 const elError = document.getElementById("error");
 const elChangeKey = document.getElementById("change-key");
 
@@ -56,26 +62,55 @@ function clearApiKey() {
   localStorage.removeItem(API_KEY_STORAGE_KEY);
 }
 
-function loadPending() {
-  const raw = localStorage.getItem(PENDING_STORAGE_KEY);
+// Pending/confirmed tracking is keyed per action ("hotwater", "zone-1" ..
+// "zone-5") rather than one global slot, since every action now shares one
+// desired-state-id space (QUACK.md) - a zone boost and a hot-water toggle
+// can be in flight independently of each other.
+function pendingStorageKey(action) {
+  return `centralheating.pending.${action}`;
+}
+
+function lastConfirmedStorageKey(action) {
+  return `centralheating.lastConfirmed.${action}`;
+}
+
+function loadPending(action) {
+  const raw = localStorage.getItem(pendingStorageKey(action));
   return raw ? JSON.parse(raw) : null;
 }
 
-function savePending(pending) {
+function savePending(action, pending) {
   if (pending) {
-    localStorage.setItem(PENDING_STORAGE_KEY, JSON.stringify(pending));
+    localStorage.setItem(pendingStorageKey(action), JSON.stringify(pending));
   } else {
-    localStorage.removeItem(PENDING_STORAGE_KEY);
+    localStorage.removeItem(pendingStorageKey(action));
   }
 }
 
-function loadLastConfirmed() {
-  const raw = localStorage.getItem(LAST_CONFIRMED_STORAGE_KEY);
+function loadLastConfirmed(action) {
+  const raw = localStorage.getItem(lastConfirmedStorageKey(action));
   return raw ? JSON.parse(raw) : null;
 }
 
-function saveLastConfirmed(lastConfirmed) {
-  localStorage.setItem(LAST_CONFIRMED_STORAGE_KEY, JSON.stringify(lastConfirmed));
+function saveLastConfirmed(action, lastConfirmed) {
+  localStorage.setItem(lastConfirmedStorageKey(action), JSON.stringify(lastConfirmed));
+}
+
+// A pending action is confirmed once fulfilled-state-id reaches (not just
+// equals) its id: because every action shares one id space, a *later*
+// write by a different action (e.g. a zone boost landing after a hot-water
+// toggle) still proves this one was applied too, since the document it was
+// folded into already carried it forward. Plain string >= is safe here
+// because of the fixed-width zero-padded epoch prefix (see QUACK.md's
+// desired-state-id definition) - same trick the Pico itself relies on.
+function resolvePending(action) {
+  let pending = loadPending(action);
+  if (pending && latestStatus["fulfilled-state-id"] >= pending.id) {
+    saveLastConfirmed(action, { ...pending, at: Date.now() });
+    savePending(action, null);
+    pending = null;
+  }
+  return pending;
 }
 
 function showKeySetup(message) {
@@ -130,6 +165,48 @@ function renderScreen() {
   elScreenActuators.replaceChildren(...ACTUATOR_KEYS.map(renderCell));
 }
 
+// The heartbeat has no read-back for zone-boost state (it's inbound-only,
+// hub -> Pico - see QUACK.md), so each row can only ever reflect what this
+// device itself last requested, not ground truth. Kept deliberately
+// minimal: a status word while a request is unconfirmed, nothing once it
+// is - no attempt to show a countdown this page can't actually verify.
+function renderZoneBoosts() {
+  const rows = ZONE_ROOM_NAMES.map((roomName, index) => {
+    const zoneNumber = index + 1;
+    const action = `zone-${zoneNumber}`;
+    const pending = resolvePending(action);
+
+    const row = document.createElement("div");
+    row.className = "zone-row";
+
+    const label = document.createElement("span");
+    label.className = "zone-label";
+    label.textContent = roomName;
+    row.appendChild(label);
+
+    const status = document.createElement("span");
+    status.className = "zone-status";
+    status.textContent = pending ? (pending.cancel ? "Cancelling…" : "Boosting…") : "";
+    row.appendChild(status);
+
+    const boostButton = document.createElement("button");
+    boostButton.className = "zone-button";
+    boostButton.textContent = "Boost";
+    boostButton.addEventListener("click", () => setZoneBoost(zoneNumber, false));
+    row.appendChild(boostButton);
+
+    const cancelButton = document.createElement("button");
+    cancelButton.className = "zone-button";
+    cancelButton.textContent = "Cancel";
+    cancelButton.addEventListener("click", () => setZoneBoost(zoneNumber, true));
+    row.appendChild(cancelButton);
+
+    return row;
+  });
+
+  elZoneBoosts.replaceChildren(...rows);
+}
+
 function render() {
   if (!latestStatus) {
     elState.textContent = "…";
@@ -138,14 +215,8 @@ function render() {
     return;
   }
 
-  let pending = loadPending();
+  const pending = resolvePending("hotwater");
   const hotwaterOn = latestStatus["hotwater"] === "on";
-
-  if (pending && latestStatus["fulfilled-state-id"] === pending.id) {
-    saveLastConfirmed({ desiredState: pending.desiredState, at: Date.now() });
-    savePending(null);
-    pending = null;
-  }
 
   if (pending) {
     const waitedSeconds = Math.round((Date.now() - pending.since) / 1000);
@@ -164,12 +235,13 @@ function render() {
     elTemperature.className = "";
   }
 
-  const lastConfirmed = loadLastConfirmed();
+  const lastConfirmed = loadLastConfirmed("hotwater");
   elLastCommand.textContent = !pending && lastConfirmed ? `Last command (hot water ${lastConfirmed.desiredState}) succeeded, confirmed ${formatAgo(lastConfirmed.at / 1000)}` : "";
 
   elLastHeard.textContent = latestStatus.received_at ? `Last heard from the house ${formatAgo(latestStatus.received_at)}` : "";
 
   renderScreen();
+  renderZoneBoosts();
 }
 
 async function refresh() {
@@ -199,11 +271,33 @@ async function setDesiredState(desiredState) {
       body: JSON.stringify({ "desired-state": desiredState, "boot-id": latestStatus["boot-id"] }),
     });
     const id = (await response.text()).trim();
-    savePending({ id, desiredState, since: Date.now() });
+    savePending("hotwater", { id, desiredState, since: Date.now() });
     render();
   } catch (err) {
     if (getApiKey()) {
       elError.textContent = "Couldn't set desired state - " + err.message;
+    }
+  }
+}
+
+async function setZoneBoost(zoneNumber, cancel) {
+  if (!latestStatus || !latestStatus["boot-id"]) {
+    elError.textContent = "No boot-id yet - wait for a status update first.";
+    return;
+  }
+  elError.textContent = "";
+  try {
+    const response = await apiFetch("desired-state", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ zone: zoneNumber, "boot-id": latestStatus["boot-id"], cancel }),
+    });
+    const id = (await response.text()).trim();
+    savePending(`zone-${zoneNumber}`, { id, cancel, since: Date.now() });
+    render();
+  } catch (err) {
+    if (getApiKey()) {
+      elError.textContent = "Couldn't set zone boost - " + err.message;
     }
   }
 }
