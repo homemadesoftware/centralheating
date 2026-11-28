@@ -11,7 +11,13 @@ public sealed class DesiredStateDocument
 
     public string BootId { get; set; } = "";
     public string HotWater { get; set; } = "none"; // none|on|off
-    public long[] ZoneBoostUntilMs { get; } = new long[ZoneCount]; // epoch-ms, 0 = not boosted
+
+    // Milliseconds to boost the zone for, applied once by the Pico on
+    // receipt (mirrors StartHotWater()'s AddSecondsToDateTime pattern) -
+    // deliberately not an absolute until-timestamp, since that would mean
+    // comparing a UTC epoch-ms minted here against the Pico's own RTC,
+    // which is set by hand with no NTP/timezone guarantee. 0 = not boosted.
+    public long[] ZoneBoostDurationMs { get; } = new long[ZoneCount];
 
     // Mirrors QUACK.md's own encoding rules: one "key value" per line, key
     // is the first whitespace-delimited token. desired-state-id is
@@ -44,9 +50,9 @@ public sealed class DesiredStateDocument
             else if (key.StartsWith("zone-boost-", StringComparison.Ordinal)
                 && int.TryParse(key.AsSpan("zone-boost-".Length), out var zone)
                 && zone is >= 1 and <= ZoneCount
-                && long.TryParse(value, out var untilMs))
+                && long.TryParse(value, out var durationMs))
             {
-                doc.ZoneBoostUntilMs[zone - 1] = untilMs;
+                doc.ZoneBoostDurationMs[zone - 1] = durationMs;
             }
         }
 
@@ -59,9 +65,9 @@ public sealed class DesiredStateDocument
         text.Append("boot-id ").Append(BootId).Append('\n');
         text.Append("desired-state ").Append(HotWater).Append('\n');
 
-        for (var i = 0; i < ZoneBoostUntilMs.Length; i++)
+        for (var i = 0; i < ZoneBoostDurationMs.Length; i++)
         {
-            text.Append("zone-boost-").Append(i + 1).Append(' ').Append(ZoneBoostUntilMs[i]).Append('\n');
+            text.Append("zone-boost-").Append(i + 1).Append(' ').Append(ZoneBoostDurationMs[i]).Append('\n');
         }
 
         text.Append("desired-state-id ").Append(desiredStateId).Append('\n');

@@ -63,6 +63,7 @@ unsigned char hotWaterNeeded;
 DateTimeStruct currentDateTime;
 DateTimeStruct provideHotwaterUntil;
 DateTimeStruct pumpRunOffUntil;
+DateTimeStruct zoneBoostUntil[DESIRED_STATE_ZONE_COUNT];
 unsigned char lastDesiredStateId[DESIRED_STATE_ID_SIZE];
 unsigned char bootId[BOOT_ID_SIZE];
 
@@ -108,7 +109,15 @@ void STDCALL UserProgram()
     provideHotwaterUntil.seconds = 0;
     provideHotwaterUntil.year = 0;
 
-    
+    // Reset zone boosts - year 0 is the same "already expired" sentinel
+    // StopHotWater() uses, since CompareDateTime() returns on the year
+    // field alone whenever the years differ.
+    for (i = 0; i < DESIRED_STATE_ZONE_COUNT; ++i)
+    {
+        zoneBoostUntil[i].year = 0;
+    }
+
+
     // Stuff screen with blanks
 	for (i = 0; i < SCREEN_BUFFER_SIZE; ++i)
     {
@@ -658,7 +667,18 @@ void ProcessHeating()
     zones[3] = inputs & INPUT_ZONE4;
     zones[4] = inputs & INPUT_ZONE5;
 
-    if (zones[0] || zones[1] || zones[2] || zones[3] || zones[4])
+    // A zone boost (see QUACK.md's "Zone boost" section) ORs with its
+    // physical thermostat input rather than replacing it, and has to feed
+    // into the boiler-enable decision below too - a boosted zone's
+    // actuator opening with the boiler never firing wouldn't actually heat
+    // anything.
+    unsigned char zoneActive[DESIRED_STATE_ZONE_COUNT];
+    for (int i = 0; i < DESIRED_STATE_ZONE_COUNT; ++i)
+    {
+        zoneActive[i] = zones[i] || (CompareDateTime(&currentDateTime, &zoneBoostUntil[i]) < 0);
+    }
+
+    if (zoneActive[0] || zoneActive[1] || zoneActive[2] || zoneActive[3] || zoneActive[4])
     {
         boiler = 1;
     }
@@ -710,24 +730,24 @@ void ProcessHeating()
         output |= OUTPUT_HWACTUATOR;
     }
 
-	if (zones[0])
+	if (zoneActive[0])
 	{
         output |= OUTPUT_ACTUATOR1;
         output |= OUTPUT_ACTUATOR2;
 	}
-	if (zones[1])
+	if (zoneActive[1])
 	{
         output |= OUTPUT_ACTUATOR3;
 	}
-	if (zones[2])
+	if (zoneActive[2])
 	{
         output |= OUTPUT_ACTUATOR4;
 	}
-    if (zones[3])
+    if (zoneActive[3])
     {
         output |= OUTPUT_ACTUATOR5;
     }
-    if (zones[4])
+    if (zoneActive[4])
     {
         output |= OUTPUT_ACTUATOR6;
     }
@@ -886,12 +906,14 @@ void ReportStatusAndProcessDesiredState()
 
     unsigned char parsedDesiredStateId[DESIRED_STATE_ID_SIZE];
     unsigned char parsedDesiredState[DESIRED_STATE_SIZE];
+    long parsedZoneBoostDurationMs[DESIRED_STATE_ZONE_COUNT];
     if (ParseDesiredStateBlock(
         networkBuffer, bootId, lastDesiredStateId,
         parsedDesiredStateId,
         DESIRED_STATE_ID_SIZE,
         parsedDesiredState,
-        DESIRED_STATE_SIZE))
+        DESIRED_STATE_SIZE,
+        parsedZoneBoostDurationMs))
     {
         // "none" is the hub not overriding anything - local state (physical
         // button, existing boost timer) is left exactly as it is.
@@ -902,6 +924,23 @@ void ReportStatusAndProcessDesiredState()
         else if (strcmp(parsedDesiredState, "off") == 0)
         {
             StopHotWater();
+        }
+
+        // Each zone-boost-N is a duration applied once, right now, off this
+        // device's own clock - not an absolute timestamp - precisely so
+        // this never has to compare against a clock minted elsewhere (see
+        // QUACK.md's "Zone boost" section). 0 cancels early, exactly like
+        // StopHotWater() does for provideHotwaterUntil.
+        for (int i = 0; i < DESIRED_STATE_ZONE_COUNT; ++i)
+        {
+            if (parsedZoneBoostDurationMs[i] > 0)
+            {
+                AddSecondsToDateTime(&currentDateTime, (int)(parsedZoneBoostDurationMs[i] / 1000), &zoneBoostUntil[i]);
+            }
+            else
+            {
+                zoneBoostUntil[i].year = 0;
+            }
         }
 
         strcpy(lastDesiredStateId, parsedDesiredStateId);
