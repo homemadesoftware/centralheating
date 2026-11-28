@@ -70,6 +70,10 @@
             this.btnDesiredStateNone = new System.Windows.Forms.Button();
             this.btnDesiredStateOn = new System.Windows.Forms.Button();
             this.btnDesiredStateOff = new System.Windows.Forms.Button();
+            this.lblZoneBoost = new System.Windows.Forms.Label();
+            this.numZoneBoost = new System.Windows.Forms.NumericUpDown();
+            this.btnZoneBoost = new System.Windows.Forms.Button();
+            this.btnZoneBoostCancel = new System.Windows.Forms.Button();
             this.groupBox2 = new System.Windows.Forms.GroupBox();
             this.powerGroup = new System.Windows.Forms.GroupBox();
             this.btnPowerOn = new System.Windows.Forms.Button();
@@ -82,6 +86,7 @@
             this.powerGroup.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.picHeart)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.numTemperature)).BeginInit();
+            ((System.ComponentModel.ISupportInitialize)(this.numZoneBoost)).BeginInit();
             this.groupBox1.SuspendLayout();
             this.groupBox2.SuspendLayout();
             this.SuspendLayout();
@@ -659,9 +664,65 @@
             this.btnDesiredStateOff.Text = "HW Off";
             this.btnDesiredStateOff.UseVisualStyleBackColor = true;
             this.btnDesiredStateOff.Click += new System.EventHandler(this.btnDesiredStateOff_Click);
-            // 
+            //
+            // lblZoneBoost
+            //
+            this.lblZoneBoost.AutoSize = true;
+            this.lblZoneBoost.Location = new System.Drawing.Point(220, 142);
+            this.lblZoneBoost.Name = "lblZoneBoost";
+            this.lblZoneBoost.Size = new System.Drawing.Size(32, 13);
+            this.lblZoneBoost.TabIndex = 13;
+            this.lblZoneBoost.Text = "Zone";
+            //
+            // numZoneBoost
+            //
+            this.numZoneBoost.Location = new System.Drawing.Point(258, 140);
+            this.numZoneBoost.Maximum = new decimal(new int[] {
+            5,
+            0,
+            0,
+            0});
+            this.numZoneBoost.Minimum = new decimal(new int[] {
+            1,
+            0,
+            0,
+            0});
+            this.numZoneBoost.Name = "numZoneBoost";
+            this.numZoneBoost.Size = new System.Drawing.Size(40, 20);
+            this.numZoneBoost.TabIndex = 14;
+            this.numZoneBoost.TextAlign = System.Windows.Forms.HorizontalAlignment.Right;
+            this.numZoneBoost.Value = new decimal(new int[] {
+            1,
+            0,
+            0,
+            0});
+            //
+            // btnZoneBoost
+            //
+            this.btnZoneBoost.Location = new System.Drawing.Point(220, 166);
+            this.btnZoneBoost.Name = "btnZoneBoost";
+            this.btnZoneBoost.Size = new System.Drawing.Size(78, 23);
+            this.btnZoneBoost.TabIndex = 15;
+            this.btnZoneBoost.Text = "Boost";
+            this.btnZoneBoost.UseVisualStyleBackColor = true;
+            this.btnZoneBoost.Click += new System.EventHandler(this.btnZoneBoost_Click);
+            //
+            // btnZoneBoostCancel
+            //
+            this.btnZoneBoostCancel.Location = new System.Drawing.Point(302, 166);
+            this.btnZoneBoostCancel.Name = "btnZoneBoostCancel";
+            this.btnZoneBoostCancel.Size = new System.Drawing.Size(78, 23);
+            this.btnZoneBoostCancel.TabIndex = 16;
+            this.btnZoneBoostCancel.Text = "Cancel";
+            this.btnZoneBoostCancel.UseVisualStyleBackColor = true;
+            this.btnZoneBoostCancel.Click += new System.EventHandler(this.btnZoneBoostCancel_Click);
+            //
             // groupBox2
             // 
+            this.groupBox2.Controls.Add(this.btnZoneBoostCancel);
+            this.groupBox2.Controls.Add(this.btnZoneBoost);
+            this.groupBox2.Controls.Add(this.numZoneBoost);
+            this.groupBox2.Controls.Add(this.lblZoneBoost);
             this.groupBox2.Controls.Add(this.btnDesiredStateOff);
             this.groupBox2.Controls.Add(this.btnDesiredStateOn);
             this.groupBox2.Controls.Add(this.btnDesiredStateNone);
@@ -705,6 +766,7 @@
             this.powerGroup.ResumeLayout(false);
             ((System.ComponentModel.ISupportInitialize)(this.picHeart)).EndInit();
             ((System.ComponentModel.ISupportInitialize)(this.numTemperature)).EndInit();
+            ((System.ComponentModel.ISupportInitialize)(this.numZoneBoost)).EndInit();
             this.groupBox1.ResumeLayout(false);
             this.groupBox2.ResumeLayout(false);
             this.groupBox2.PerformLayout();
@@ -755,6 +817,10 @@
         private System.Windows.Forms.Button btnDesiredStateNone;
         private System.Windows.Forms.Button btnDesiredStateOn;
         private System.Windows.Forms.Button btnDesiredStateOff;
+        private System.Windows.Forms.Label lblZoneBoost;
+        private System.Windows.Forms.NumericUpDown numZoneBoost;
+        private System.Windows.Forms.Button btnZoneBoost;
+        private System.Windows.Forms.Button btnZoneBoostCancel;
         private System.Windows.Forms.GroupBox groupBox2;
         private System.Windows.Forms.GroupBox powerGroup;
         private System.Windows.Forms.Button btnPowerOn;
