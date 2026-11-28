@@ -1,4 +1,9 @@
-const CACHE_NAME = "central-heating-shell-v1";
+// Bump this version whenever any SHELL_FILES content changes - the browser
+// only checks sw.js itself byte-for-byte to decide whether an update is
+// even available, so an unchanged CACHE_NAME here means a stale app.js/
+// index.html stays cached forever on returning devices, however many times
+// the Lambda gets redeployed.
+const CACHE_NAME = "central-heating-shell-v2";
 const SHELL_FILES = [
   "./",
   "app.js",
