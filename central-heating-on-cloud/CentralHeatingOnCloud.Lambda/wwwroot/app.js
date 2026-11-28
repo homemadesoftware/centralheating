@@ -1,7 +1,9 @@
-// Talks to the three app-facing endpoints on this same API - see Routes.cs
-// (MapLatestStatus/MapSetDesiredState/MapSetZoneBoost) and QUACK.md for the
-// field names below (hotwater, boot-id, fulfilled-state-id, received_at,
-// zone-boost-1..5).
+// Talks to the two app-facing endpoints on this same API - see Routes.cs
+// (MapLatestStatus/MapSetDesiredState) and QUACK.md for the field names
+// below (hotwater, boot-id, fulfilled-state-id, received_at,
+// zone-boost-1..5). /desired-state is one endpoint for the whole desired
+// state - a request sets either DesiredState (hot water) or Zone/Cancel
+// (a zone boost), never both.
 //
 // The API key is entered on first use and kept in this device's
 // localStorage (see API_KEY_STORAGE_KEY below) - never hardcoded here, so
@@ -285,7 +287,7 @@ async function setZoneBoost(zoneNumber, cancel) {
   }
   elError.textContent = "";
   try {
-    const response = await apiFetch("zone-boost", {
+    const response = await apiFetch("desired-state", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ zone: zoneNumber, "boot-id": latestStatus["boot-id"], cancel }),

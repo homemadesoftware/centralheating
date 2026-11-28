@@ -243,29 +243,6 @@ resource "aws_api_gateway_integration" "desired_state_post" {
   uri                     = aws_lambda_function.command_centre.invoke_arn
 }
 
-resource "aws_api_gateway_resource" "zone_boost" {
-  rest_api_id = aws_api_gateway_rest_api.app.id
-  parent_id   = aws_api_gateway_rest_api.app.root_resource_id
-  path_part   = "zone-boost"
-}
-
-resource "aws_api_gateway_method" "zone_boost_post" {
-  rest_api_id      = aws_api_gateway_rest_api.app.id
-  resource_id      = aws_api_gateway_resource.zone_boost.id
-  http_method      = "POST"
-  authorization    = "NONE"
-  api_key_required = true
-}
-
-resource "aws_api_gateway_integration" "zone_boost_post" {
-  rest_api_id             = aws_api_gateway_rest_api.app.id
-  resource_id             = aws_api_gateway_resource.zone_boost.id
-  http_method             = aws_api_gateway_method.zone_boost_post.http_method
-  integration_http_method = "POST" # Lambda proxy integrations are always invoked via POST
-  type                    = "AWS_PROXY"
-  uri                     = aws_lambda_function.command_centre.invoke_arn
-}
-
 resource "aws_api_gateway_api_key" "app" {
   name = "${var.service_name}-app"
 }
@@ -292,10 +269,6 @@ resource "aws_api_gateway_deployment" "app" {
       aws_api_gateway_method.desired_state_post.id,
       aws_api_gateway_integration.desired_state_post.id,
       aws_api_gateway_integration.desired_state_post.uri,
-      aws_api_gateway_resource.zone_boost.id,
-      aws_api_gateway_method.zone_boost_post.id,
-      aws_api_gateway_integration.zone_boost_post.id,
-      aws_api_gateway_integration.zone_boost_post.uri,
       aws_api_gateway_method.web_root_get.id,
       aws_api_gateway_integration.web_root_get.id,
       aws_api_gateway_integration.web_root_get.uri,
@@ -313,7 +286,6 @@ resource "aws_api_gateway_deployment" "app" {
   depends_on = [
     aws_api_gateway_integration.status_latest_get,
     aws_api_gateway_integration.desired_state_post,
-    aws_api_gateway_integration.zone_boost_post,
     aws_api_gateway_integration.web_root_get,
     aws_api_gateway_integration.web_proxy_any,
   ]

@@ -24,7 +24,6 @@ public static class Routes
         MapMintDesiredStateUrl(app);
         MapLatestStatus(app);
         MapSetDesiredState(app);
-        MapSetZoneBoost(app);
     }
 
     // Receives the QUACK heartbeat/status payload udp-lambda-bridge forwards
@@ -176,13 +175,17 @@ public static class Routes
         });
     }
 
-    // Accepts the new desired-state value as JSON from the future Android
-    // app and merges it into the single desired-state object in S3 (still
-    // no bucket versioning - see s3.tf) via UpdateDesiredStateAsync below -
-    // a blind overwrite would silently clobber any zone boosts in flight,
-    // now that the object holds more than one field. Fully decoupled from
-    // the read path above - the hub just sees a new object next time it
-    // polls, with no idea a write even happened.
+    // Accepts a partial update to the desired state as JSON from the
+    // future Android app and merges it into the single desired-state
+    // object in S3 (still no bucket versioning - see s3.tf) via
+    // UpdateDesiredStateAsync below. "Desired state" is one concept - the
+    // state the hub wants the Pico to converge to - covering both hot
+    // water and all 5 zones; this is deliberately one endpoint for all of
+    // it rather than a separate route per axis, since a request only ever
+    // touches one part of it at a time: either DesiredState (hot water) or
+    // Zone (+ optional Cancel) is set, never both. Fully decoupled from the
+    // read path above - the hub just sees a new object next time it polls,
+    // with no idea a write even happened.
     //
     // Requires the target boot-id (see QUACK.md) so the Pico only acts on a
     // command issued against its current boot - the app is expected to have
@@ -197,62 +200,51 @@ public static class Routes
 
         app.MapPost("/desired-state", async (SetDesiredStateRequest request) =>
         {
-            if (request.DesiredState is not ("none" or "on" or "off"))
-            {
-                return Results.BadRequest("desired-state must be one of: none, on, off");
-            }
-
             if (string.IsNullOrWhiteSpace(request.BootId))
             {
                 return Results.BadRequest("boot-id is required - read it off GET /status/latest first");
             }
 
-            var desiredStateId = await UpdateDesiredStateAsync(bucket, key, doc =>
+            if (request.Zone is int zone)
             {
-                doc.BootId = request.BootId;
-                doc.HotWater = request.DesiredState;
-            });
+                if (zone is < 1 or > DesiredStateDocument.ZoneCount)
+                {
+                    return Results.BadRequest($"zone must be between 1 and {DesiredStateDocument.ZoneCount}");
+                }
 
-            return Results.Text(desiredStateId, "text/plain");
-        });
-    }
+                // Duration is fixed server-side rather than client-supplied
+                // - see QUACK.md's "Zone boost" section for why expiry is
+                // Pico-owned, not hub-owned: once this write lands, the
+                // Pico reverts the zone on its own when the timestamp
+                // passes, with no further involvement from this endpoint.
+                var untilMs = request.Cancel ? 0 : DateTimeOffset.UtcNow.AddMinutes(ZoneBoostMinutes).ToUnixTimeMilliseconds();
 
-    // Boosts (or cancels a boost on) one zone for the future Android app -
-    // same merge-via-UpdateDesiredStateAsync shape as set-desired-state
-    // above, just mutating one zone-boost-N field instead of desired-state.
-    // Duration is fixed server-side (ZoneBoostMinutes) rather than
-    // client-supplied - see QUACK.md's "Zone boost" section for why expiry
-    // is Pico-owned, not hub-owned: once this write lands, the Pico reverts
-    // the zone on its own when the timestamp passes, with no further
-    // involvement from this endpoint or AWS.
-    private static void MapSetZoneBoost(WebApplication app)
-    {
-        var bucket = Environment.GetEnvironmentVariable("DESIRED_STATE_BUCKET")
-            ?? throw new InvalidOperationException("DESIRED_STATE_BUCKET environment variable is required.");
-        var key = Environment.GetEnvironmentVariable("DESIRED_STATE_KEY")
-            ?? throw new InvalidOperationException("DESIRED_STATE_KEY environment variable is required.");
+                var desiredStateId = await UpdateDesiredStateAsync(bucket, key, doc =>
+                {
+                    doc.BootId = request.BootId;
+                    doc.ZoneBoostUntilMs[zone - 1] = untilMs;
+                });
 
-        app.MapPost("/zone-boost", async (SetZoneBoostRequest request) =>
-        {
-            if (request.Zone is < 1 or > DesiredStateDocument.ZoneCount)
-            {
-                return Results.BadRequest($"zone must be between 1 and {DesiredStateDocument.ZoneCount}");
+                return Results.Text(desiredStateId, "text/plain");
             }
 
-            if (string.IsNullOrWhiteSpace(request.BootId))
+            if (request.DesiredState is string desiredState)
             {
-                return Results.BadRequest("boot-id is required - read it off GET /status/latest first");
+                if (desiredState is not ("none" or "on" or "off"))
+                {
+                    return Results.BadRequest("desired-state must be one of: none, on, off");
+                }
+
+                var desiredStateId = await UpdateDesiredStateAsync(bucket, key, doc =>
+                {
+                    doc.BootId = request.BootId;
+                    doc.HotWater = desiredState;
+                });
+
+                return Results.Text(desiredStateId, "text/plain");
             }
 
-            var untilMs = request.Cancel ? 0 : DateTimeOffset.UtcNow.AddMinutes(ZoneBoostMinutes).ToUnixTimeMilliseconds();
-
-            var desiredStateId = await UpdateDesiredStateAsync(bucket, key, doc =>
-            {
-                doc.BootId = request.BootId;
-                doc.ZoneBoostUntilMs[request.Zone - 1] = untilMs;
-            });
-
-            return Results.Text(desiredStateId, "text/plain");
+            return Results.BadRequest("Provide either desired-state (hot water) or zone (zone boost) to update.");
         });
     }
 
@@ -333,14 +325,14 @@ public static class Routes
 // JSON property names mirror QUACK.md's own field names (boot-id,
 // desired-state) rather than being camelCased, so the app can pass through
 // values it read verbatim from GET /status/latest without translating keys.
+// DesiredState and Zone are both optional, and mutually exclusive in
+// practice - a single request updates one part of the overall desired
+// state (hot water, via DesiredState, or one zone boost, via Zone), never
+// both. Zone is the same 1-5 numbering as QUACK's z1..z5/zone-boost-1..5 -
+// no separate zone-id scheme. Cancel only applies alongside Zone, and
+// defaults to false so a normal boost request can omit it entirely.
 public record SetDesiredStateRequest(
-    [property: System.Text.Json.Serialization.JsonPropertyName("desired-state")] string DesiredState,
-    [property: System.Text.Json.Serialization.JsonPropertyName("boot-id")] string BootId);
-
-// Zone is the same 1-5 numbering as QUACK's z1..z5/zone-boost-1..5 - no
-// separate zone-id scheme (see QUACK.md's "Zone boost" section). Cancel
-// defaults to false so a normal boost request can omit the field entirely.
-public record SetZoneBoostRequest(
-    [property: System.Text.Json.Serialization.JsonPropertyName("zone")] int Zone,
     [property: System.Text.Json.Serialization.JsonPropertyName("boot-id")] string BootId,
+    [property: System.Text.Json.Serialization.JsonPropertyName("desired-state")] string? DesiredState = null,
+    [property: System.Text.Json.Serialization.JsonPropertyName("zone")] int? Zone = null,
     [property: System.Text.Json.Serialization.JsonPropertyName("cancel")] bool Cancel = false);
