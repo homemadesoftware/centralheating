@@ -3,7 +3,7 @@
 // even available, so an unchanged CACHE_NAME here means a stale app.js/
 // index.html stays cached forever on returning devices, however many times
 // the Lambda gets redeployed.
-const CACHE_NAME = "central-heating-shell-v2";
+const CACHE_NAME = "central-heating-shell-v3";
 const SHELL_FILES = [
   "./",
   "app.js",

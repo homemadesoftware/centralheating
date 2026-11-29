@@ -22,6 +22,20 @@ const ACTUATOR_KEYS = ["o1", "o2", "o3", "o4", "o5", "o6", "hw", "boiler"];
 // offers as many boost rows as this array has entries.
 const ZONE_ROOM_NAMES = ["Entrance + Living room", "Kids bedrooms", "Master bedroom", "Study"];
 
+// How long a "confirmed" message stays on screen before it clears itself,
+// per action. These deliberately mirror the real durations the firmware/
+// Lambda apply server-side - see StartHotWater() (fixed 3600s) and
+// ReadTemperatureData/ReportStatusAndProcessDesiredState's zone-boost
+// handling in Common/CentralHeating.c, and ZoneBoostMinutes in Routes.cs.
+// They are duplicated here only to decide how long a cosmetic message stays
+// up, not to control any real behaviour, so drifting slightly out of sync
+// with the firmware is harmless - "roughly" its own duration, not exact.
+// Turning something off/cancelling has no duration to track at all (it's
+// instant), so those just get a brief acknowledgement instead.
+const HOT_WATER_ON_DURATION_MS = 60 * 60 * 1000;
+const ZONE_BOOST_DURATION_MS = 30 * 60 * 1000;
+const INSTANT_CONFIRMATION_DISPLAY_MS = 60 * 1000;
+
 // Upper bound (exclusive) for each band, checked in order.
 const TEMPERATURE_BANDS = [
   { below: 30, className: "temp-cold" },
@@ -171,14 +185,18 @@ function renderScreen() {
 
 // The heartbeat has no read-back for zone-boost state (it's inbound-only,
 // hub -> Pico - see QUACK.md), so each row can only ever reflect what this
-// device itself last requested, not ground truth. Kept deliberately
-// minimal: a status word while a request is unconfirmed, nothing once it
-// is - no attempt to show a countdown this page can't actually verify.
+// device itself last requested, not ground truth: a status word while a
+// request is unconfirmed, then a "confirmed" message that clears itself
+// after roughly the boost's own duration (see ZONE_BOOST_DURATION_MS /
+// INSTANT_CONFIRMATION_DISPLAY_MS above) - no attempt at an exact countdown
+// this page can't actually verify.
 function renderZoneBoosts() {
   const rows = ZONE_ROOM_NAMES.map((roomName, index) => {
     const zoneNumber = index + 1;
     const action = `zone-${zoneNumber}`;
     const pending = resolvePending(action);
+    const lastConfirmed = loadLastConfirmed(action);
+    const stillFresh = lastConfirmed && Date.now() - lastConfirmed.at < lastConfirmed.displayForMs;
 
     const row = document.createElement("div");
     row.className = "zone-row";
@@ -190,7 +208,13 @@ function renderZoneBoosts() {
 
     const status = document.createElement("span");
     status.className = "zone-status";
-    status.textContent = pending ? (pending.cancel ? "Cancelling…" : "Boosting…") : "";
+    if (pending) {
+      status.textContent = pending.cancel ? "Cancelling…" : "Boosting…";
+    } else if (stillFresh) {
+      status.textContent = `${lastConfirmed.cancel ? "Cancelled" : "Boosted"}, confirmed ${formatAgo(lastConfirmed.at / 1000)}`;
+    } else {
+      status.textContent = "";
+    }
     row.appendChild(status);
 
     const boostButton = document.createElement("button");
@@ -240,7 +264,8 @@ function render() {
   }
 
   const lastConfirmed = loadLastConfirmed("hotwater");
-  elLastCommand.textContent = !pending && lastConfirmed ? `Last command (hot water ${lastConfirmed.desiredState}) succeeded, confirmed ${formatAgo(lastConfirmed.at / 1000)}` : "";
+  const lastConfirmedStillFresh = lastConfirmed && Date.now() - lastConfirmed.at < lastConfirmed.displayForMs;
+  elLastCommand.textContent = !pending && lastConfirmedStillFresh ? `Last command (hot water ${lastConfirmed.desiredState}) succeeded, confirmed ${formatAgo(lastConfirmed.at / 1000)}` : "";
 
   elLastHeard.textContent = latestStatus.received_at ? `Last heard from the house ${formatAgo(latestStatus.received_at)}` : "";
 
@@ -275,7 +300,8 @@ async function setDesiredState(desiredState) {
       body: JSON.stringify({ "desired-state": desiredState, "boot-id": latestStatus["boot-id"] }),
     });
     const id = (await response.text()).trim();
-    savePending("hotwater", { id, desiredState, since: Date.now() });
+    const displayForMs = desiredState === "on" ? HOT_WATER_ON_DURATION_MS : INSTANT_CONFIRMATION_DISPLAY_MS;
+    savePending("hotwater", { id, desiredState, since: Date.now(), displayForMs });
     render();
   } catch (err) {
     if (getApiKey()) {
@@ -297,7 +323,8 @@ async function setZoneBoost(zoneNumber, cancel) {
       body: JSON.stringify({ zone: zoneNumber, "boot-id": latestStatus["boot-id"], cancel }),
     });
     const id = (await response.text()).trim();
-    savePending(`zone-${zoneNumber}`, { id, cancel, since: Date.now() });
+    const displayForMs = cancel ? INSTANT_CONFIRMATION_DISPLAY_MS : ZONE_BOOST_DURATION_MS;
+    savePending(`zone-${zoneNumber}`, { id, cancel, since: Date.now(), displayForMs });
     render();
   } catch (err) {
     if (getApiKey()) {
