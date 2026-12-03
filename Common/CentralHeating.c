@@ -9,7 +9,7 @@
 #include "../Common/StatusBuilder.h"
 #include "../Common/DesiredStateParser.h"
 
-#define COMPILED_AT "20261128"
+#define COMPILED_AT "20261203"
 
 
 #define SCREEN_BUFFER_SIZE          32
@@ -67,6 +67,19 @@ DateTimeStruct zoneBoostUntil[DESIRED_STATE_ZONE_COUNT];
 unsigned char lastDesiredStateId[DESIRED_STATE_ID_SIZE];
 unsigned char bootId[BOOT_ID_SIZE];
 
+// The desired-state document is a full snapshot (every zone-boost-N line is
+// always present, whether or not that zone is actually being changed by this
+// particular write - see DesiredStateDocument.Serialize()), and any write at
+// all bumps the shared desired-state-id, causing the whole document to be
+// reprocessed - not just the field that changed. Without tracking what was
+// last actually applied, a zone that was boosted once and never explicitly
+// cancelled would get silently re-armed by every later, unrelated write
+// (another zone's boost, a hot-water toggle, ...), since its stored duration
+// is still sitting there non-zero. Comparing against the value last applied
+// turns "reprocess the whole document" back into "apply once" in practice.
+unsigned char lastAppliedDesiredState[DESIRED_STATE_SIZE];
+long lastAppliedZoneBoostDurationMs[DESIRED_STATE_ZONE_COUNT];
+
 
 // Helpers
 void DisplayMenuOnHardware();
@@ -115,7 +128,9 @@ void STDCALL UserProgram()
     for (i = 0; i < DESIRED_STATE_ZONE_COUNT; ++i)
     {
         zoneBoostUntil[i].year = 0;
+        lastAppliedZoneBoostDurationMs[i] = 0;
     }
+    lastAppliedDesiredState[0] = 0;
 
 
     // Stuff screen with blanks
@@ -916,30 +931,45 @@ void ReportStatusAndProcessDesiredState()
         parsedZoneBoostDurationMs))
     {
         // "none" is the hub not overriding anything - local state (physical
-        // button, existing boost timer) is left exactly as it is.
-        if (strcmp(parsedDesiredState, "on") == 0)
+        // button, existing boost timer) is left exactly as it is. Only act
+        // when this differs from what was last actually applied - the whole
+        // document gets reprocessed on every write, including ones that
+        // didn't touch this field at all, so without this check an
+        // unrelated write would keep re-arming a fresh hour of hot water.
+        if (strcmp(parsedDesiredState, lastAppliedDesiredState) != 0)
         {
-            StartHotWater();
-        }
-        else if (strcmp(parsedDesiredState, "off") == 0)
-        {
-            StopHotWater();
+            if (strcmp(parsedDesiredState, "on") == 0)
+            {
+                StartHotWater();
+            }
+            else if (strcmp(parsedDesiredState, "off") == 0)
+            {
+                StopHotWater();
+            }
+            strcpy(lastAppliedDesiredState, parsedDesiredState);
         }
 
         // Each zone-boost-N is a duration applied once, right now, off this
         // device's own clock - not an absolute timestamp - precisely so
         // this never has to compare against a clock minted elsewhere (see
         // QUACK.md's "Zone boost" section). 0 cancels early, exactly like
-        // StopHotWater() does for provideHotwaterUntil.
+        // StopHotWater() does for provideHotwaterUntil. Same "only act on
+        // a real change" guard as hot water above, for the same reason: a
+        // zone boosted once and never explicitly cancelled would otherwise
+        // get silently re-armed by every later, unrelated write.
         for (int i = 0; i < DESIRED_STATE_ZONE_COUNT; ++i)
         {
-            if (parsedZoneBoostDurationMs[i] > 0)
+            if (parsedZoneBoostDurationMs[i] != lastAppliedZoneBoostDurationMs[i])
             {
-                AddSecondsToDateTime(&currentDateTime, (int)(parsedZoneBoostDurationMs[i] / 1000), &zoneBoostUntil[i]);
-            }
-            else
-            {
-                zoneBoostUntil[i].year = 0;
+                if (parsedZoneBoostDurationMs[i] > 0)
+                {
+                    AddSecondsToDateTime(&currentDateTime, (int)(parsedZoneBoostDurationMs[i] / 1000), &zoneBoostUntil[i]);
+                }
+                else
+                {
+                    zoneBoostUntil[i].year = 0;
+                }
+                lastAppliedZoneBoostDurationMs[i] = parsedZoneBoostDurationMs[i];
             }
         }
 
