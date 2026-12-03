@@ -96,6 +96,7 @@ void StartHotWater();
 void StopHotWater();
 void ReadTemperatureData();
 void ReportStatusAndProcessDesiredState();
+void ResetDateTime(DateTimeStruct* dt);
 
 
 
@@ -127,7 +128,7 @@ void STDCALL UserProgram()
     // field alone whenever the years differ.
     for (i = 0; i < DESIRED_STATE_ZONE_COUNT; ++i)
     {
-        zoneBoostUntil[i].year = 0;
+        ResetDateTime(&zoneBoostUntil[i]);
         lastAppliedZoneBoostDurationMs[i] = 0;
     }
     lastAppliedDesiredState[0] = 0;
@@ -886,6 +887,21 @@ void StopHotWater()
     provideHotwaterUntil.year = 0;
 }
 
+// Zeroes every field, not just year - CompareDateTime() only needs year
+// zeroed to treat this as "already expired" (it short-circuits on year
+// alone whenever years differ), but a fully zeroed struct leaves no stale
+// seconds/minutes/hours/day/month/dayOfWeek sitting around either.
+void ResetDateTime(DateTimeStruct* dt)
+{
+    dt->seconds = 0;
+    dt->minutes = 0;
+    dt->hours = 0;
+    dt->dayOfWeek = 0;
+    dt->day = 0;
+    dt->month = 0;
+    dt->year = 0;
+}
+
 void ReadTemperatureData()
 {
     float value;
@@ -967,7 +983,7 @@ void ReportStatusAndProcessDesiredState()
                 }
                 else
                 {
-                    zoneBoostUntil[i].year = 0;
+                    ResetDateTime(&zoneBoostUntil[i]);
                 }
                 lastAppliedZoneBoostDurationMs[i] = parsedZoneBoostDurationMs[i];
             }
