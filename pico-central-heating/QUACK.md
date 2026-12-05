@@ -89,6 +89,17 @@ multiple sends. The full field list comfortably fits under the link MTU.
 Unknown keys are ignored rather than treated as an error, so the format can
 grow without breaking older firmware.
 
+`desired-state-requested-at` and `zone-boost-1-requested-at`..
+`zone-boost-5-requested-at` also appear in the stored document but are
+backend-only bookkeeping (an ISO 8601 UTC timestamp of when the Lambda
+last set that field) — the Pico never reads them. They let the Lambda
+expire an override that's sat unclaimed for longer than it could ever
+still legitimately be in effect (e.g. requested just before the Pico went
+offline) before it's ever written out again, rather than letting a stale
+`on`/non-zero duration sit forever and get freshly re-applied the moment
+the Pico catches up. See `DesiredStateDocument.ExpireStaleEntries` in
+`central-heating-on-cloud`.
+
 ### `desired-state` vocabulary
 
 Hot water boost — the network equivalent of someone pressing the physical
