@@ -9,6 +9,15 @@ public sealed class DesiredStateDocument
 {
     public const int ZoneCount = 5;
 
+    // The wire/document key names (QUACK.md's inbound block) - pulled out
+    // so Parse and Serialize can't drift out of sync with each other.
+    private const string BootIdKey = "boot-id";
+    private const string DesiredStateKey = "desired-state";
+    private const string DesiredStateRequestedAtKey = "desired-state-requested-at";
+    private const string DesiredStateIdKey = "desired-state-id";
+    private const string ZoneBoostKeyPrefix = "zone-boost-";
+    private const string RequestedAtKeySuffix = "-requested-at";
+
     public string BootId { get; set; } = "";
     public string HotWater { get; set; } = "none"; // none|on|off
 
@@ -55,27 +64,27 @@ public sealed class DesiredStateDocument
             var key = line[..spaceIndex];
             var value = line[(spaceIndex + 1)..];
 
-            if (key == "boot-id")
+            if (key == BootIdKey)
             {
                 doc.BootId = value;
             }
-            else if (key == "desired-state")
+            else if (key == DesiredStateKey)
             {
                 doc.HotWater = value;
             }
-            else if (key == "desired-state-requested-at")
+            else if (key == DesiredStateRequestedAtKey)
             {
                 doc.HotWaterRequestedAtUtc = ParseTimestampOrNull(value);
             }
-            else if (key.StartsWith("zone-boost-", StringComparison.Ordinal)
-                && key.EndsWith("-requested-at", StringComparison.Ordinal)
-                && int.TryParse(key.AsSpan("zone-boost-".Length, key.Length - "zone-boost-".Length - "-requested-at".Length), out var boostedZone)
+            else if (key.StartsWith(ZoneBoostKeyPrefix, StringComparison.Ordinal)
+                && key.EndsWith(RequestedAtKeySuffix, StringComparison.Ordinal)
+                && int.TryParse(key.AsSpan(ZoneBoostKeyPrefix.Length, key.Length - ZoneBoostKeyPrefix.Length - RequestedAtKeySuffix.Length), out var boostedZone)
                 && boostedZone is >= 1 and <= ZoneCount)
             {
                 doc.ZoneBoostRequestedAtUtc[boostedZone - 1] = ParseTimestampOrNull(value);
             }
-            else if (key.StartsWith("zone-boost-", StringComparison.Ordinal)
-                && int.TryParse(key.AsSpan("zone-boost-".Length), out var zone)
+            else if (key.StartsWith(ZoneBoostKeyPrefix, StringComparison.Ordinal)
+                && int.TryParse(key.AsSpan(ZoneBoostKeyPrefix.Length), out var zone)
                 && zone is >= 1 and <= ZoneCount
                 && long.TryParse(value, out var durationMs))
             {
@@ -131,17 +140,17 @@ public sealed class DesiredStateDocument
     public string Serialize(string desiredStateId)
     {
         var text = new System.Text.StringBuilder();
-        text.Append("boot-id ").Append(BootId).Append('\n');
-        text.Append("desired-state ").Append(HotWater).Append('\n');
-        text.Append("desired-state-requested-at ").Append(FormatTimestampOrEmpty(HotWaterRequestedAtUtc)).Append('\n');
+        text.Append(BootIdKey).Append(' ').Append(BootId).Append('\n');
+        text.Append(DesiredStateKey).Append(' ').Append(HotWater).Append('\n');
+        text.Append(DesiredStateRequestedAtKey).Append(' ').Append(FormatTimestampOrEmpty(HotWaterRequestedAtUtc)).Append('\n');
 
         for (var i = 0; i < ZoneBoostDurationMs.Length; i++)
         {
-            text.Append("zone-boost-").Append(i + 1).Append(' ').Append(ZoneBoostDurationMs[i]).Append('\n');
-            text.Append("zone-boost-").Append(i + 1).Append("-requested-at ").Append(FormatTimestampOrEmpty(ZoneBoostRequestedAtUtc[i])).Append('\n');
+            text.Append(ZoneBoostKeyPrefix).Append(i + 1).Append(' ').Append(ZoneBoostDurationMs[i]).Append('\n');
+            text.Append(ZoneBoostKeyPrefix).Append(i + 1).Append(RequestedAtKeySuffix).Append(' ').Append(FormatTimestampOrEmpty(ZoneBoostRequestedAtUtc[i])).Append('\n');
         }
 
-        text.Append("desired-state-id ").Append(desiredStateId).Append('\n');
+        text.Append(DesiredStateIdKey).Append(' ').Append(desiredStateId).Append('\n');
         return text.ToString();
     }
 }
