@@ -224,6 +224,7 @@ public static class Routes
                 {
                     doc.BootId = request.BootId;
                     doc.ZoneBoostDurationMs[zone - 1] = durationMs;
+                    doc.ZoneBoostRequestedAtUtc[zone - 1] = request.Cancel ? null : DateTimeOffset.UtcNow;
                 });
 
                 return Results.Text(desiredStateId, "text/plain");
@@ -240,6 +241,7 @@ public static class Routes
                 {
                     doc.BootId = request.BootId;
                     doc.HotWater = desiredState;
+                    doc.HotWaterRequestedAtUtc = desiredState == "on" ? DateTimeOffset.UtcNow : null;
                 });
 
                 return Results.Text(desiredStateId, "text/plain");
@@ -279,6 +281,12 @@ public static class Routes
                 document = new DesiredStateDocument();
                 etag = null;
             }
+
+            // Sweep before applying this write's own change, so any other
+            // override that's gone stale since it was last written is
+            // cleared out here rather than being carried forward into yet
+            // another document that still says it's active.
+            document.ExpireStaleEntries(DateTimeOffset.UtcNow);
 
             mutate(document);
 
