@@ -14,7 +14,7 @@ typedef struct tagDesiredStateBlockParsingState
 	unsigned char* parsedDesiredState;
 	int parsedDesiredStateMaxLength;
 	unsigned char parsedBootId[MAX_BOOT_ID_LENGTH];
-	long* parsedZoneBoostDurationMs;
+	long* parsedZoneBoostDurationsMs;
 
 } DesiredStateBlockParsingState;
 
@@ -29,14 +29,14 @@ bool ParseDesiredStateBlock(
 	int parsedDesiredStateIdMaxLength,
 	unsigned char* parsedDesiredState,
 	int parsedDesiredStateMaxLength,
-	long* parsedZoneBoostDurationMs)
+	long* parsedZoneBoostDurationsMs)
 {
 	DesiredStateBlockParsingState blockParsingState;
 	blockParsingState.parsedDesiredStateId = parsedDesiredStateId;
 	blockParsingState.parsedDesiredStateIdMaxLength = parsedDesiredStateIdMaxLength;
 	blockParsingState.parsedDesiredState = parsedDesiredState;
 	blockParsingState.parsedDesiredStateMaxLength = parsedDesiredStateMaxLength;
-	blockParsingState.parsedZoneBoostDurationMs = parsedZoneBoostDurationMs;
+	blockParsingState.parsedZoneBoostDurationsMs = parsedZoneBoostDurationsMs;
 
 	// Initialise these in case we cannot parse anything.
 	blockParsingState.parsedDesiredState[0] = 0;
@@ -44,7 +44,7 @@ bool ParseDesiredStateBlock(
 	blockParsingState.parsedBootId[0] = 0;
 	for (int i = 0; i < DESIRED_STATE_ZONE_COUNT; ++i)
 	{
-		blockParsingState.parsedZoneBoostDurationMs[i] = 0;
+		blockParsingState.parsedZoneBoostDurationsMs[i] = 0;
 	}
 
 	const unsigned char* delimiters = "\n\r";
@@ -142,7 +142,7 @@ void ParseLine(unsigned char* line, DesiredStateBlockParsingState* parsingState)
 			{
 				unsigned char valueBuffer[ZONE_BOOST_VALUE_BUFFER_SIZE];
 				snprintf(valueBuffer, sizeof(valueBuffer), "%.*s", s.currentTokenLength, s.currentToken);
-				parsingState->parsedZoneBoostDurationMs[nextTokenIsZoneBoostIndex - 1] = atol((char*)valueBuffer);
+				parsingState->parsedZoneBoostDurationsMs[nextTokenIsZoneBoostIndex - 1] = atol((char*)valueBuffer);
 			}
 			nextTokenIsZoneBoostIndex = 0;
 		}
