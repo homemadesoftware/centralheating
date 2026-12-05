@@ -5,7 +5,7 @@
 
 #define DESIRED_STATE_ZONE_COUNT 5
 
-// parsedZoneBoostDurationMs must point to an array of DESIRED_STATE_ZONE_COUNT
+// parsedZoneBoostDurationsMs must point to an array of DESIRED_STATE_ZONE_COUNT
 // longs - zone-boost-1..5 are a duration in milliseconds to boost the zone
 // for once this block is applied, not an absolute until-timestamp (see
 // QUACK.md's "Zone boost" section for why - comparing a UTC timestamp minted
@@ -19,6 +19,6 @@ bool ParseDesiredStateBlock(
 	int parsedDesiredStateIdMaxLength,
 	unsigned char* parsedDesiredState,
 	int parsedDesiredStateMaxLength,
-	long* parsedZoneBoostDurationMs);
+	long* parsedZoneBoostDurationsMs);
 
 #endif

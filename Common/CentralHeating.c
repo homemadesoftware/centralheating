@@ -9,7 +9,7 @@
 #include "../Common/StatusBuilder.h"
 #include "../Common/DesiredStateParser.h"
 
-#define COMPILED_AT "20261128"
+#define COMPILED_AT "20261205"
 
 
 #define SCREEN_BUFFER_SIZE          32
@@ -67,6 +67,22 @@ DateTimeStruct zoneBoostUntil[DESIRED_STATE_ZONE_COUNT];
 unsigned char lastDesiredStateId[DESIRED_STATE_ID_SIZE];
 unsigned char bootId[BOOT_ID_SIZE];
 
+// The desired-state document is a full snapshot (every zone-boost-N line is
+// always present, whether or not that zone is actually being changed by this
+// particular write - see DesiredStateDocument.Serialize()), and any write at
+// all bumps the shared desired-state-id, causing the whole document to be
+// reprocessed - not just the field that changed. Without tracking what's
+// already been acted on, a zone that was boosted once and never explicitly
+// cancelled would get silently re-armed by every later, unrelated write
+// (another zone's boost, a hot-water toggle, ...), since its stored duration
+// is still sitting there non-zero.
+unsigned char lastAppliedDesiredState[DESIRED_STATE_SIZE];
+// Only the zero/non-zero transition matters - a zone that's already boosted
+// ignores further boost requests for itself (no extending/re-arming), and
+// only a genuine 0 -> non-zero edge arms it. So this just tracks that edge,
+// not the duration value itself.
+unsigned char zoneBoostActive[DESIRED_STATE_ZONE_COUNT];
+
 
 // Helpers
 void DisplayMenuOnHardware();
@@ -83,6 +99,7 @@ void StartHotWater();
 void StopHotWater();
 void ReadTemperatureData();
 void ReportStatusAndProcessDesiredState();
+void ResetDateTime(DateTimeStruct* dt);
 
 
 
@@ -114,8 +131,10 @@ void STDCALL UserProgram()
     // field alone whenever the years differ.
     for (i = 0; i < DESIRED_STATE_ZONE_COUNT; ++i)
     {
-        zoneBoostUntil[i].year = 0;
+        ResetDateTime(&zoneBoostUntil[i]);
+        zoneBoostActive[i] = 0;
     }
+    lastAppliedDesiredState[0] = 0;
 
 
     // Stuff screen with blanks
@@ -871,6 +890,21 @@ void StopHotWater()
     provideHotwaterUntil.year = 0;
 }
 
+// Zeroes every field, not just year - CompareDateTime() only needs year
+// zeroed to treat this as "already expired" (it short-circuits on year
+// alone whenever years differ), but a fully zeroed struct leaves no stale
+// seconds/minutes/hours/day/month/dayOfWeek sitting around either.
+void ResetDateTime(DateTimeStruct* dt)
+{
+    dt->seconds = 0;
+    dt->minutes = 0;
+    dt->hours = 0;
+    dt->dayOfWeek = 0;
+    dt->day = 0;
+    dt->month = 0;
+    dt->year = 0;
+}
+
 void ReadTemperatureData()
 {
     float value;
@@ -906,40 +940,54 @@ void ReportStatusAndProcessDesiredState()
 
     unsigned char parsedDesiredStateId[DESIRED_STATE_ID_SIZE];
     unsigned char parsedDesiredState[DESIRED_STATE_SIZE];
-    long parsedZoneBoostDurationMs[DESIRED_STATE_ZONE_COUNT];
+    long parsedZoneBoostDurationsMs[DESIRED_STATE_ZONE_COUNT];
     if (ParseDesiredStateBlock(
         networkBuffer, bootId, lastDesiredStateId,
         parsedDesiredStateId,
         DESIRED_STATE_ID_SIZE,
         parsedDesiredState,
         DESIRED_STATE_SIZE,
-        parsedZoneBoostDurationMs))
+        parsedZoneBoostDurationsMs))
     {
         // "none" is the hub not overriding anything - local state (physical
-        // button, existing boost timer) is left exactly as it is.
-        if (strcmp(parsedDesiredState, "on") == 0)
+        // button, existing boost timer) is left exactly as it is. Only act
+        // when this differs from what was last actually applied - the whole
+        // document gets reprocessed on every write, including ones that
+        // didn't touch this field at all, so without this check an
+        // unrelated write would keep re-arming a fresh hour of hot water.
+        if (strcmp(parsedDesiredState, lastAppliedDesiredState) != 0)
         {
-            StartHotWater();
-        }
-        else if (strcmp(parsedDesiredState, "off") == 0)
-        {
-            StopHotWater();
+            if (strcmp(parsedDesiredState, "on") == 0)
+            {
+                StartHotWater();
+            }
+            else if (strcmp(parsedDesiredState, "off") == 0)
+            {
+                StopHotWater();
+            }
+            strcpy(lastAppliedDesiredState, parsedDesiredState);
         }
 
         // Each zone-boost-N is a duration applied once, right now, off this
         // device's own clock - not an absolute timestamp - precisely so
         // this never has to compare against a clock minted elsewhere (see
-        // QUACK.md's "Zone boost" section). 0 cancels early, exactly like
-        // StopHotWater() does for provideHotwaterUntil.
+        // QUACK.md's "Zone boost" section). Only the 0 -> non-zero edge
+        // arms it, and only non-zero -> 0 cancels it; a boost request for a
+        // zone that's already boosted is a deliberate no-op (it doesn't
+        // extend or re-arm), and the whole document being reprocessed on
+        // every unrelated write can't silently re-arm a zone either, since
+        // that's not an edge.
         for (int i = 0; i < DESIRED_STATE_ZONE_COUNT; ++i)
         {
-            if (parsedZoneBoostDurationMs[i] > 0)
+            if (parsedZoneBoostDurationsMs[i] > 0 && !zoneBoostActive[i])
             {
-                AddSecondsToDateTime(&currentDateTime, (int)(parsedZoneBoostDurationMs[i] / 1000), &zoneBoostUntil[i]);
+                AddSecondsToDateTime(&currentDateTime, (int)(parsedZoneBoostDurationsMs[i] / 1000), &zoneBoostUntil[i]);
+                zoneBoostActive[i] = 1;
             }
-            else
+            else if (parsedZoneBoostDurationsMs[i] == 0 && zoneBoostActive[i])
             {
-                zoneBoostUntil[i].year = 0;
+                ResetDateTime(&zoneBoostUntil[i]);
+                zoneBoostActive[i] = 0;
             }
         }
 
