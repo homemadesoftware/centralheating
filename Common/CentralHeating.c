@@ -71,14 +71,17 @@ unsigned char bootId[BOOT_ID_SIZE];
 // always present, whether or not that zone is actually being changed by this
 // particular write - see DesiredStateDocument.Serialize()), and any write at
 // all bumps the shared desired-state-id, causing the whole document to be
-// reprocessed - not just the field that changed. Without tracking what was
-// last actually applied, a zone that was boosted once and never explicitly
+// reprocessed - not just the field that changed. Without tracking what's
+// already been acted on, a zone that was boosted once and never explicitly
 // cancelled would get silently re-armed by every later, unrelated write
 // (another zone's boost, a hot-water toggle, ...), since its stored duration
-// is still sitting there non-zero. Comparing against the value last applied
-// turns "reprocess the whole document" back into "apply once" in practice.
+// is still sitting there non-zero.
 unsigned char lastAppliedDesiredState[DESIRED_STATE_SIZE];
-long lastAppliedZoneBoostDurationMs[DESIRED_STATE_ZONE_COUNT];
+// Only the zero/non-zero transition matters - a zone that's already boosted
+// ignores further boost requests for itself (no extending/re-arming), and
+// only a genuine 0 -> non-zero edge arms it. So this just tracks that edge,
+// not the duration value itself.
+unsigned char zoneBoostActive[DESIRED_STATE_ZONE_COUNT];
 
 
 // Helpers
@@ -129,7 +132,7 @@ void STDCALL UserProgram()
     for (i = 0; i < DESIRED_STATE_ZONE_COUNT; ++i)
     {
         ResetDateTime(&zoneBoostUntil[i]);
-        lastAppliedZoneBoostDurationMs[i] = 0;
+        zoneBoostActive[i] = 0;
     }
     lastAppliedDesiredState[0] = 0;
 
@@ -937,14 +940,14 @@ void ReportStatusAndProcessDesiredState()
 
     unsigned char parsedDesiredStateId[DESIRED_STATE_ID_SIZE];
     unsigned char parsedDesiredState[DESIRED_STATE_SIZE];
-    long parsedZoneBoostDurationMs[DESIRED_STATE_ZONE_COUNT];
+    long parsedZoneBoostDurationsMs[DESIRED_STATE_ZONE_COUNT];
     if (ParseDesiredStateBlock(
         networkBuffer, bootId, lastDesiredStateId,
         parsedDesiredStateId,
         DESIRED_STATE_ID_SIZE,
         parsedDesiredState,
         DESIRED_STATE_SIZE,
-        parsedZoneBoostDurationMs))
+        parsedZoneBoostDurationsMs))
     {
         // "none" is the hub not overriding anything - local state (physical
         // button, existing boost timer) is left exactly as it is. Only act
@@ -968,24 +971,23 @@ void ReportStatusAndProcessDesiredState()
         // Each zone-boost-N is a duration applied once, right now, off this
         // device's own clock - not an absolute timestamp - precisely so
         // this never has to compare against a clock minted elsewhere (see
-        // QUACK.md's "Zone boost" section). 0 cancels early, exactly like
-        // StopHotWater() does for provideHotwaterUntil. Same "only act on
-        // a real change" guard as hot water above, for the same reason: a
-        // zone boosted once and never explicitly cancelled would otherwise
-        // get silently re-armed by every later, unrelated write.
+        // QUACK.md's "Zone boost" section). Only the 0 -> non-zero edge
+        // arms it, and only non-zero -> 0 cancels it; a boost request for a
+        // zone that's already boosted is a deliberate no-op (it doesn't
+        // extend or re-arm), and the whole document being reprocessed on
+        // every unrelated write can't silently re-arm a zone either, since
+        // that's not an edge.
         for (int i = 0; i < DESIRED_STATE_ZONE_COUNT; ++i)
         {
-            if (parsedZoneBoostDurationMs[i] != lastAppliedZoneBoostDurationMs[i])
+            if (parsedZoneBoostDurationsMs[i] > 0 && !zoneBoostActive[i])
             {
-                if (parsedZoneBoostDurationMs[i] > 0)
-                {
-                    AddSecondsToDateTime(&currentDateTime, (int)(parsedZoneBoostDurationMs[i] / 1000), &zoneBoostUntil[i]);
-                }
-                else
-                {
-                    ResetDateTime(&zoneBoostUntil[i]);
-                }
-                lastAppliedZoneBoostDurationMs[i] = parsedZoneBoostDurationMs[i];
+                AddSecondsToDateTime(&currentDateTime, (int)(parsedZoneBoostDurationsMs[i] / 1000), &zoneBoostUntil[i]);
+                zoneBoostActive[i] = 1;
+            }
+            else if (parsedZoneBoostDurationsMs[i] == 0 && zoneBoostActive[i])
+            {
+                ResetDateTime(&zoneBoostUntil[i]);
+                zoneBoostActive[i] = 0;
             }
         }
 
