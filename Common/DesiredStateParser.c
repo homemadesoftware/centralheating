@@ -90,27 +90,30 @@ void ParseLine(unsigned char* line, DesiredStateBlockParsingState* parsingState)
 
 	while (Next(&s))
 	{
-		if (strncmp("desired-state", s.currentToken, s.currentTokenLength) == 0)
+		// Two-letter keys (see DesiredStateDocument.cs's matching comment) -
+		// an explicit length check alongside strncmp, since strncmp alone
+		// would treat a shorter token as a match too (it stops comparing as
+		// soon as either string hits its own null terminator).
+		if (s.currentTokenLength == 2 && strncmp("hw", s.currentToken, 2) == 0)
 		{
 			nextTokenIsState = true;
 		}
-		else if (strncmp("desired-state-id", s.currentToken, s.currentTokenLength) == 0)
+		else if (s.currentTokenLength == 2 && strncmp("id", s.currentToken, 2) == 0)
 		{
 			nextTokenIsStateId = true;
 		}
-		else if (strncmp("boot-id", s.currentToken, s.currentTokenLength) == 0)
+		else if (s.currentTokenLength == 2 && strncmp("bi", s.currentToken, 2) == 0)
 		{
 			nextTokenIsBootId = true;
 		}
-		// "zone-boost-" + a single digit, e.g. "zone-boost-1" - a prefix
-		// match (not the exact-token trick the three checks above use)
-		// since the digit varies; the length check keeps it to one digit,
-		// which comfortably covers DESIRED_STATE_ZONE_COUNT today.
-		else if (s.currentTokenLength == 12
-			&& strncmp("zone-boost-", s.currentToken, 11) == 0
-			&& s.currentToken[11] >= '1' && s.currentToken[11] <= '9')
+		// "z" + a single digit, e.g. "z1" - a prefix match since the digit
+		// varies; the length check keeps it to one digit, which comfortably
+		// covers DESIRED_STATE_ZONE_COUNT today.
+		else if (s.currentTokenLength == 2
+			&& s.currentToken[0] == 'z'
+			&& s.currentToken[1] >= '1' && s.currentToken[1] <= '9')
 		{
-			nextTokenIsZoneBoostIndex = s.currentToken[11] - '0';
+			nextTokenIsZoneBoostIndex = s.currentToken[1] - '0';
 		}
 		else if (nextTokenIsState)
 		{

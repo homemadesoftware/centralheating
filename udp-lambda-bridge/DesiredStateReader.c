@@ -41,12 +41,14 @@ static void FormatUtcTimestamp(time_t t, char* pOut, size_t outSize)
 	strftime(pOut, outSize, "%Y-%m-%dT%H:%M:%SZ", &tmValue);
 }
 
-// Pulls the value out of the "desired-state-id <value>" line, if present -
-// deliberately a tiny standalone scan rather than pulling in the Pico's
-// own parser, since this is only for logging, not protocol correctness.
+// Pulls the value out of the "id <value>" line, if present - deliberately
+// a tiny standalone scan rather than pulling in the Pico's own parser,
+// since this is only for logging, not protocol correctness. Anchored on
+// "\nid " (not just "id ") so it can't match some other line that happens
+// to contain "id " inside its own value.
 static void ExtractDesiredStateId(const char* pBody, char* pIdOut, size_t idOutSize)
 {
-	static const char key[] = "desired-state-id ";
+	static const char key[] = "\nid ";
 	pIdOut[0] = '\0';
 
 	const char* pFound = strstr(pBody, key);
@@ -63,6 +65,21 @@ static void ExtractDesiredStateId(const char* pBody, char* pIdOut, size_t idOutS
 		++i;
 	}
 	pIdOut[i] = '\0';
+}
+
+// Everything from a line reading exactly "-o-" onward is backend-only
+// bookkeeping (DesiredStateDocument's BookkeepingSeparator, see QUACK.md)
+// that the Pico has no use for and, more importantly, no room for - its
+// UDP receive buffer is a hard 255 bytes (pico-central-heating/
+// network_io.c's on_recv). Cut it off right here, once, as soon as it's
+// fetched, rather than relaying it onward on every single reply.
+static void StripBookkeeping(char* pBody)
+{
+	char* pSeparator = strstr(pBody, "\n-o-");
+	if (pSeparator != NULL)
+	{
+		*pSeparator = '\0';
+	}
 }
 
 // The id's own leading 16 digits are the zero-padded epoch-millisecond
@@ -302,6 +319,7 @@ void DesiredStateReader_Tick(void)
 	}
 	else if (statusCode == 200)
 	{
+		StripBookkeeping(bodyBuffer);
 		snprintf(g_cachedDesiredState, sizeof(g_cachedDesiredState), "%s", bodyBuffer);
 
 		char id[DESIRED_STATE_ID_BUFFER_SIZE];

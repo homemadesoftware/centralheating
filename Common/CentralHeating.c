@@ -9,7 +9,7 @@
 #include "../Common/StatusBuilder.h"
 #include "../Common/DesiredStateParser.h"
 
-#define COMPILED_AT "20261205"
+#define COMPILED_AT "20261206"
 
 
 #define SCREEN_BUFFER_SIZE          32
