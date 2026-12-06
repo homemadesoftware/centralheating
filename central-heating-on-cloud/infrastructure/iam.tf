@@ -37,6 +37,21 @@ data "aws_iam_policy_document" "command_centre_inline" {
     resources = [aws_dynamodb_table.status.arn]
   }
 
+  # Without this, a missing current.txt makes GetObject return 403
+  # (AccessDenied) instead of 404 (NoSuchKey) - S3 can't distinguish "this
+  # key doesn't exist" from "you're not allowed to know" without
+  # s3:ListBucket on the bucket itself, and defaults to the more
+  # conservative 403. Invisible as long as current.txt exists;
+  # UpdateDesiredStateAsync's 404-means-fresh-start handling in Routes.cs
+  # silently breaks without it the moment the object is ever deleted -
+  # confirmed live on 2026-12-06 when deleting current.txt to get a fresh
+  # start turned every write into a 500 until the object existed again.
+  statement {
+    sid       = "ListDesiredStateBucket"
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.desired_state.arn]
+  }
+
   # GetObject here isn't for the mint call itself (presigning is a local,
   # offline signature computation) — it's what lets the *presigned URL*
   # actually work when the hub later uses it, since S3 checks the signing
