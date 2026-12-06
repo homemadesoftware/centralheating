@@ -340,7 +340,9 @@ namespace CentralHeatingEmulator
             RebuildDesiredStateText();
         }
 
-        // zoneNumber is 1-5, same numbering as QUACK's z1..z5/zone-boost-1..5.
+        // zoneNumber is 1-5, same numbering as QUACK's inbound z1..z5 (not to
+        // be confused with outbound's z1..z5, which is zone input status -
+        // same short key, different direction, different meaning).
         // Duration, not an absolute timestamp - see QUACK.md's "Zone boost"
         // section and DesiredStateDocument.cs: the Pico applies this once,
         // off its own clock, so there's no UTC/local timezone mismatch to
@@ -356,14 +358,18 @@ namespace CentralHeatingEmulator
         // document.
         private void RebuildDesiredStateText()
         {
+            // Short inbound keys (bi/hw/z1../id) - see QUACK.md's "Inbound:
+            // hub -> Pico" table. Not the same spelling as the outbound
+            // status text ExtractBootId reads below (that's "boot-id ",
+            // unchanged) - the two directions have separate vocabularies.
             StringBuilder text = new StringBuilder();
-            text.Append("boot-id ").Append(lastKnownBootId).Append("\r\n");
-            text.Append("desired-state ").Append(currentHotWaterDesiredState).Append("\r\n");
+            text.Append("bi ").Append(lastKnownBootId).Append("\r\n");
+            text.Append("hw ").Append(currentHotWaterDesiredState).Append("\r\n");
             for (int i = 0; i < ZoneCount; ++i)
             {
-                text.Append("zone-boost-").Append(i + 1).Append(' ').Append(zoneBoostDurationMs[i]).Append("\r\n");
+                text.Append("z").Append(i + 1).Append(' ').Append(zoneBoostDurationMs[i]).Append("\r\n");
             }
-            text.Append("desired-state-id ").Append(GenerateDesiredStateId()).Append("\r\n");
+            text.Append("id ").Append(GenerateDesiredStateId()).Append("\r\n");
             txtDesiredState.Text = text.ToString();
         }
 

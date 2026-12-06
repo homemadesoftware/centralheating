@@ -79,26 +79,50 @@ multiple sends. The full field list comfortably fits under the link MTU.
 
 ## Inbound: hub → Pico
 
+Keys here are deliberately two letters, shorter than the outbound table's
+style — unlike outbound (sent straight over UDP, no intermediary), this
+block is first fetched and cached by `udp-lambda-bridge` from S3 (which
+has no meaningful size pressure of its own) and only then relayed on to
+the Pico over the same tiny local UDP hop as everything else. Every byte
+here is budgeted against that hop specifically: `network_io.c`'s `on_recv`
+caps a received UDP payload at 255 bytes (`char payload[256]`, null
+terminated), which is the real ceiling — smaller than
+`NETWORK_BUFFER_SIZE` in `Common/CentralHeating.c`, which is downstream of
+it and never actually sees anything bigger than what already survived
+that cap. A too-large inbound block doesn't error, it just gets silently
+truncated by `pbuf_copy_partial`, usually losing `id` off the end — which
+reads as "every command is being ignored," with no other symptom at all.
+
 | Key | Meaning |
 |-----|---------|
-| `boot-id` | The boot this command targets — must match the Pico's own current `boot-id` (see the outbound table above) for the command to be actionable at all. A mismatch, including a command left over from before the Pico's last reboot, is silently treated as nothing to apply. |
-| `desired-state` | The state the hub wants applied for hot water — see vocabulary below |
-| `zone-boost-1`..`zone-boost-5` | Per-zone temporary override duration, one line per zone — see "Zone boost" below |
-| `desired-state-id` | Opaque, fixed-width token identifying this *entire* inbound block (hot water + all 5 zone boosts, as one atomic snapshot — not one id per field) — a zero-padded epoch-millisecond timestamp followed directly by a GUID (no separator), assigned when the block is written (not necessarily an S3/bucket version id — may be *generated from* one, but the Pico shouldn't assume the two are interchangeable) |
+| `bi` | The boot this command targets — must match the Pico's own current `boot-id` (see the outbound table above) for the command to be actionable at all. A mismatch, including a command left over from before the Pico's last reboot, is silently treated as nothing to apply. |
+| `hw` | The state the hub wants applied for hot water — see vocabulary below |
+| `z1`..`z5` | Per-zone temporary override duration, one line per zone — see "Zone boost" below |
+| `id` | Opaque, fixed-width token identifying this *entire* inbound block (hot water + all 5 zone boosts, as one atomic snapshot — not one id per field) — a zero-padded epoch-millisecond timestamp followed directly by a GUID (no separator), assigned when the block is written (not necessarily an S3/bucket version id — may be *generated from* one, but the Pico shouldn't assume the two are interchangeable) |
 
 Unknown keys are ignored rather than treated as an error, so the format can
 grow without breaking older firmware.
 
-`desired-state-requested-at` and `zone-boost-1-requested-at`..
-`zone-boost-5-requested-at` also appear in the stored document but are
-backend-only bookkeeping (an ISO 8601 UTC timestamp of when the Lambda
-last set that field) — the Pico never reads them. They let the Lambda
+### Backend-only bookkeeping, below `-o-`
+
+Everything from a line reading exactly `-o-` onward is backend-only
+bookkeeping the Pico has no use for: `desired-state-requested-at` and
+`zone-boost-1-requested-at`..`zone-boost-5-requested-at`, each an ISO 8601
+UTC timestamp of when the Lambda last set that field. They let the Lambda
 expire an override that's sat unclaimed for longer than it could ever
 still legitimately be in effect (e.g. requested just before the Pico went
 offline) before it's ever written out again, rather than letting a stale
 `on`/non-zero duration sit forever and get freshly re-applied the moment
 the Pico catches up. See `DesiredStateDocument.ExpireStaleEntries` in
 `central-heating-on-cloud`.
+
+Since this tail never reaches the Pico — `udp-lambda-bridge`'s
+`DesiredStateReader_Tick` (`DesiredStateReader.c`) cuts the cached document
+off at `-o-` the moment it's fetched, before it's ever relayed over UDP —
+it has no byte budget to respect and is deliberately left in full,
+readable form (keys and timestamps both) for whenever a human is reading
+the raw S3 object directly, rather than packed as tightly as the fields
+above it.
 
 ### `desired-state` vocabulary
 
@@ -115,7 +139,7 @@ different from "the hub actively wants it off":
 
 ### Zone boost
 
-`zone-boost-1`..`zone-boost-5` each carry a duration in **milliseconds**,
+`z1`..`z5` each carry a duration in **milliseconds**,
 not a timestamp: `0` (or absent) means "not boosted," any other value
 means "force this zone's output on for this many milliseconds from when
 this block is actually applied." Unlike hot water there's no tri-state —
