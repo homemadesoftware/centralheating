@@ -49,6 +49,7 @@ CrashDumpDelegate               pCrashDump;
 ReadLastNetworkPacketDelegate   pReadLastNetworkPacket;
 SendNetworkPacketDelegate       pSendNetworkPacket;
 GetWifiStateDelegate             pGetWifiState;
+GetSecondsSinceLastPacketDelegate pGetSecondsSinceLastPacket;
 
 
 // Forwward declare various APIs available from this board
@@ -68,6 +69,7 @@ void Hardware_ScheduleUserCalls();
 void Hardware_ReadLastNetworkPacket(unsigned char* buffer, int maxLength);
 void Hardware_SendNetworkPacket(unsigned char* buffer);
 void Hardware_GetWifiState(unsigned char* isConnected);
+void Hardware_GetSecondsSinceLastPacket(unsigned long* value);
 
 
 // currently selected/used i2c port for RTC
@@ -123,6 +125,7 @@ int main()
     pSendNetworkPacket = Hardware_SendNetworkPacket;
     pCrashDump = Hardware_CrashDump;
     pGetWifiState = Hardware_GetWifiState;
+    pGetSecondsSinceLastPacket = Hardware_GetSecondsSinceLastPacket;
 
     UserProgram();
 
@@ -315,4 +318,9 @@ void Hardware_SendNetworkPacket(unsigned char* buffer)
 void Hardware_GetWifiState(unsigned char* isConnected)
 {
     *isConnected = 1;
+}
+
+void Hardware_GetSecondsSinceLastPacket(unsigned long* value)
+{
+    *value = NetworkIo_SecondsSinceLastResponse(&networkIo);
 }

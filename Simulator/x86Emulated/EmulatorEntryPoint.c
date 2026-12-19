@@ -22,6 +22,7 @@ typedef struct tagBoardCalls
     SendNetworkPacketDelegate pSendNetworkPacket;
 	CrashDumpDelegate pCrashDump;
     GetWifiStateDelegate pGetWifiState;
+    GetSecondsSinceLastPacketDelegate pGetSecondsSinceLastPacket;
 } BoardCalls;
 
 
@@ -41,6 +42,7 @@ ReadLastNetworkPacketDelegate   pReadLastNetworkPacket;
 SendNetworkPacketDelegate       pSendNetworkPacket;
 CrashDumpDelegate               pCrashDump;
 GetWifiStateDelegate             pGetWifiState;
+GetSecondsSinceLastPacketDelegate pGetSecondsSinceLastPacket;
 
 
 EXPORTEDFUNCTION void StartEmulatedHardware(BoardCalls *pCalls)
@@ -60,6 +62,7 @@ EXPORTEDFUNCTION void StartEmulatedHardware(BoardCalls *pCalls)
     pSendNetworkPacket          = pCalls->pSendNetworkPacket;
     pCrashDump                  = pCalls->pCrashDump;
     pGetWifiState               = pCalls->pGetWifiState;
+    pGetSecondsSinceLastPacket  = pCalls->pGetSecondsSinceLastPacket;
 
     UserProgram();
 }

@@ -65,12 +65,6 @@ DateTimeStruct zoneBoostUntil[DESIRED_STATE_ZONE_COUNT];
 unsigned char lastDesiredStateId[DESIRED_STATE_ID_SIZE];
 unsigned char bootId[BOOT_ID_SIZE];
 
-// Tracks how long it's been since the last-read network packet actually
-// changed - a pure software signal off the existing send/receive calls, not
-// a new hardware capability (see ReportStatusAndProcessDesiredState()).
-unsigned char previousNetworkBuffer[NETWORK_BUFFER_SIZE];
-unsigned long secondsSinceLastContact;
-
 // The desired-state document is a full snapshot (every zone-boost-N line is
 // always present, whether or not that zone is actually being changed by this
 // particular write - see DesiredStateDocument.Serialize()), and any write at
@@ -121,8 +115,6 @@ void STDCALL UserProgram()
     flashDateTime = 0;
     lastInputState = 0;
     lastOutputState = 0;
-    previousNetworkBuffer[0] = 0;
-    secondsSinceLastContact = 0;
 
     // Reset the hot water timing
     provideHotwaterUntil.day = 0;
@@ -432,7 +424,7 @@ void BuildHeatingStatus(HeatingStatus* status)
 
     pGetWifiState(&wifiUp);
     status->wifiConnected = wifiUp;
-    status->secondsSinceLastContact = secondsSinceLastContact;
+    pGetSecondsSinceLastPacket(&status->secondsSinceLastContact);
 }
 
 void HandleMenuCommand(int menuItem, int eventType)
@@ -963,20 +955,6 @@ void ReportStatusAndProcessDesiredState()
     BuildStatus(networkBuffer, NETWORK_BUFFER_SIZE, bootId, uptimeSeconds, isoTimeBuffer, lastInputState, lastOutputState, hotWaterNeeded != 0, COMPILED_AT, temperatureBuffer, lastDesiredStateId);
     pSendNetworkPacket(networkBuffer);
     pReadLastNetworkPacket(networkBuffer, NETWORK_BUFFER_SIZE);
-
-    // No delegate tells us whether that read actually returned anything
-    // new - so treat a change from what we saw last time as "heard from
-    // the bridge just now", and count up otherwise. This runs every
-    // second, same as the STATUSREPORTCOOKIE tick that calls us.
-    if (networkBuffer[0] != 0 && strcmp(networkBuffer, previousNetworkBuffer) != 0)
-    {
-        secondsSinceLastContact = 0;
-        strcpy(previousNetworkBuffer, networkBuffer);
-    }
-    else
-    {
-        secondsSinceLastContact++;
-    }
 
     unsigned char parsedDesiredStateId[DESIRED_STATE_ID_SIZE];
     unsigned char parsedDesiredState[DESIRED_STATE_SIZE];

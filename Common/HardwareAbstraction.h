@@ -82,6 +82,12 @@ typedef void (STDCALL *CrashDumpDelegate)(unsigned char* buffer);
 // compiling; the Simulator wires up a real, user-toggleable implementation.
 typedef void (STDCALL* GetWifiStateDelegate)(unsigned char* isConnected);
 
+// Seconds since a network packet was actually received - not whether its
+// content changed, a real "did anything arrive" signal, independent of
+// GetWifiStateDelegate above (the radio can be associated while the
+// bridge itself is unreachable, or vice versa).
+typedef void (STDCALL* GetSecondsSinceLastPacketDelegate)(unsigned long* value);
+
 extern RegisterForTimerDelegate pRegisterForTimer;
 extern EnableTimerDelegate pEnableTimer;
 extern GetRtcDelegate pGetRtc;
@@ -97,6 +103,7 @@ extern CrashDumpDelegate pCrashDump;
 extern ReadLastNetworkPacketDelegate pReadLastNetworkPacket;
 extern SendNetworkPacketDelegate pSendNetworkPacket;
 extern GetWifiStateDelegate pGetWifiState;
+extern GetSecondsSinceLastPacketDelegate pGetSecondsSinceLastPacket;
 
 // Keybard constants
 #define KEY_LEFT	1

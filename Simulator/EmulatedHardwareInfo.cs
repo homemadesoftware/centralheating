@@ -96,6 +96,13 @@ namespace CentralHeatingEmulator
     /// </summary>
     public delegate void GetWifiStateDelegate(ref byte isConnected);
 
+    /// <summary>
+    /// Seconds since a network packet was actually received - not whether
+    /// its content changed, a real "did anything arrive" signal,
+    /// independent of GetWifiStateDelegate above.
+    /// </summary>
+    public delegate void GetSecondsSinceLastPacketDelegate(ref uint seconds);
+
 
     public struct EmulatedHardwareInfo
     {
@@ -173,5 +180,10 @@ namespace CentralHeatingEmulator
         /// Wifi connect state
         /// </summary>
         public GetWifiStateDelegate GetWifiState;
+
+        /// <summary>
+        /// Seconds since a network packet was actually received
+        /// </summary>
+        public GetSecondsSinceLastPacketDelegate GetSecondsSinceLastPacket;
     }
 }

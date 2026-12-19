@@ -100,6 +100,7 @@ namespace CentralHeatingEmulator
             hwInfo.SendNetworkPacket = SendNetworkPacket;
             hwInfo.CrashDump = CrashDump;
             hwInfo.GetWifiState = GetWifiState;
+            hwInfo.GetSecondsSinceLastPacket = GetSecondsSinceLastPacket;
 
             // Starts powered off - see btnPowerOn_Click/btnPowerOff_Click.
         }
@@ -169,6 +170,7 @@ namespace CentralHeatingEmulator
             lastKnownBootId = "";
             currentHotWaterDesiredState = "none";
             lastDeliveredNetworkPacket = "";
+            lastPacketReceivedAt = DateTime.UtcNow;
             Array.Clear(zoneBoostDurationMs, 0, zoneBoostDurationMs.Length);
 
             btnPowerOn.Enabled = true;
@@ -265,6 +267,20 @@ namespace CentralHeatingEmulator
             isConnected = (byte)(chkWifiConnected.Checked ? 1 : 0);
         }
 
+        // There's no physical way to get a bridge response without a wifi
+        // link, so dropping wifi forces Bridge Responding off and disables
+        // it. Reconnecting wifi doesn't auto-recover it though - wifi being
+        // back up doesn't mean the bridge itself is reachable again, so
+        // that's left for the user to re-check deliberately.
+        private void chkWifiConnected_CheckedChanged(object sender, EventArgs e)
+        {
+            if (!chkWifiConnected.Checked)
+            {
+                chkBridgeResponding.Checked = false;
+            }
+            chkBridgeResponding.Enabled = chkWifiConnected.Checked;
+        }
+
         private void SetRtc(ref DateTimeStruct dts)
         {
             DateTime dt = new DateTime(2000 + dts.year, dts.month, dts.day, dts.hours, dts.minutes, dts.seconds);
@@ -345,6 +361,12 @@ namespace CentralHeatingEmulator
         // controls here too.
         private string lastDeliveredNetworkPacket = "";
 
+        // When a packet was actually last delivered - a real timestamp,
+        // not a content comparison, so GetSecondsSinceLastPacket below
+        // reflects whether the bridge is responding even when the
+        // desired-state content hasn't changed between polls.
+        private DateTime lastPacketReceivedAt = DateTime.UtcNow;
+
         private void ReadLastNetworkPacket(IntPtr data, int maxLength)
         {
             // Whatever is currently in txtDesiredState is served verbatim -
@@ -355,11 +377,17 @@ namespace CentralHeatingEmulator
             if (chkBridgeResponding.Checked)
             {
                 lastDeliveredNetworkPacket = txtDesiredState.Text;
+                lastPacketReceivedAt = DateTime.UtcNow;
             }
             byte[] bytes = Encoding.ASCII.GetBytes(lastDeliveredNetworkPacket);
             int copyLength = Math.Min(bytes.Length, maxLength - 1);
             Marshal.Copy(bytes, 0, data, copyLength);
             Marshal.WriteByte(data, copyLength, 0);
+        }
+
+        private void GetSecondsSinceLastPacket(ref uint seconds)
+        {
+            seconds = (uint)Math.Max(0, (DateTime.UtcNow - lastPacketReceivedAt).TotalSeconds);
         }
 
         // Same id format the real Command Centre uses (AWS-BACKEND-SPEC.md) -

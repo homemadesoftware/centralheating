@@ -732,12 +732,14 @@
             this.chkWifiConnected.TabIndex = 17;
             this.chkWifiConnected.Text = "Wifi Connected";
             this.chkWifiConnected.UseVisualStyleBackColor = true;
+            this.chkWifiConnected.CheckedChanged += new System.EventHandler(this.chkWifiConnected_CheckedChanged);
             //
             // chkBridgeResponding
             //
             this.chkBridgeResponding.AutoSize = true;
             this.chkBridgeResponding.Checked = false;
             this.chkBridgeResponding.CheckState = System.Windows.Forms.CheckState.Unchecked;
+            this.chkBridgeResponding.Enabled = false;
             this.chkBridgeResponding.Location = new System.Drawing.Point(220, 218);
             this.chkBridgeResponding.Name = "chkBridgeResponding";
             this.chkBridgeResponding.Size = new System.Drawing.Size(140, 17);
