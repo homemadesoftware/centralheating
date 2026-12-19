@@ -125,6 +125,53 @@ journalctl -u udp-lambda-bridge-pi -f
 journalctl --list-boots
 ```
 
+## Wifi reliability (toadmail-hub)
+
+`toadmail-hub` (2012 Pi Model B, no onboard wifi) connects over a USB wifi
+dongle (Ralink MT7601U) to SSID `You will be hacked`; `eth0` exists (a
+built-in USB-Ethernet adapter) but has never had a cable run to it.
+
+Weeks of symptoms that looked exactly like application-level bugs - "a
+boost/hot-water request gets accepted but nothing happens, works on a
+retry," and the bridge needing a manual reboot every so often - were
+root-caused on 2026-12-19 to **wifi channel congestion**, not to any bug in
+this bridge, the Lambda, or the Pico firmware (all independently checked
+and ruled out first). The access point serving `You will be hacked` was
+manually pinned to channel 6, the single most congested 2.4GHz channel on
+site (the same AP's own primary SSID, a neighbor's printer SoftAP, and a
+smart TV were all on it too). `dmesg` caught the live mechanism: `wlan0`
+cycling through failed 802.11 auth/associate attempts for minutes at a
+stretch - during which this bridge can't reach AWS *or* send UDP to the
+Pico, regardless of how correct its own code is. Fixed by pinning the AP to
+channel 11 instead (deliberately not left on Auto - channel 11 was already
+confirmed clear by scanning first). Measured improvement was dramatic:
+`/proc/net/wireless` link level -87dBm → -57dBm, quality 23 → 53 (out of a
+max around 70), retries 776 → 0.
+
+If bridge reliability regresses again, check the radio layer *first*,
+before assuming a code regression - this class of problem is otherwise
+indistinguishable from an application bug from the Pico/Lambda/app's point
+of view:
+
+```
+nmcli device wifi list          # which channel, how congested, whose SSIDs
+cat /proc/net/wireless          # link level/quality/retries right now
+dmesg -T | grep wlan0           # live auth/associate cycling, if any
+journalctl --list-boots         # needs persistent-journal.conf (above) to span reboots
+```
+
+The AP in question is a DrayTek router, admin UI at `192.168.1.2`
+(http/https both open) - not discoverable from either side via an
+ARP/ping sweep, even a full sweep of the whole `/24` (it only ever showed
+up via an IPv6 router-advertisement MAC, `00:1d:aa:...`); had to be read
+off the device's own label in the end. A separate TP-Link at `192.168.1.1`
+is the actual internet gateway - the DrayTek just bridges onto the same
+flat L2 segment to provide `You will be hacked` (and its own primary SSID)
+as an access point, which is also why every device on this network ends up
+with an oddly broad `/16` netmask rather than `/24` (not itself a bug, just
+a side effect of there being no real routing boundary between the two
+address ranges in use).
+
 ## Read path (desired-state)
 
 Single process, single thread, no `fork()`, no `pthread` — a plain
