@@ -106,6 +106,57 @@ try {
     }
 
     Write-Host "Service installed, enabled and running" -ForegroundColor Green
+
+    Write-Host "Installing persistent journald config ..." -ForegroundColor Cyan
+    # Same LF-normalize-via-tempfile as the .service file above - a stray
+    # CRLF picked up from a Windows checkout is just as capable of
+    # confusing journald's parser as it was of breaking ExecStart=.
+    $journaldConfContent = (Get-Content (Join-Path $scriptDir "50-persistent-journal.conf") -Raw) -replace "`r`n", "`n"
+    $journaldConfPath = Join-Path $env:TEMP "50-persistent-journal.conf"
+    $journaldConfContent | Set-Content -Path $journaldConfPath -NoNewline
+
+    Set-SCPItem -ComputerName $RemoteHost -Credential $credential -Path $journaldConfPath -Destination $RemoteDir -AcceptKey | Out-Null
+    Remove-Item $journaldConfPath
+
+    # journald.conf.d/ drop-in rather than editing journald.conf directly -
+    # reapplied idempotently on every build so it survives an SD card
+    # re-image the same way the service's enabled state does above, instead
+    # of being a one-time manual step that quietly stops being true.
+    #
+    # Filename has to sort *after* Raspberry Pi OS's own vendor drop-in
+    # (/usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf, which
+    # forces Storage=volatile to spare the SD card) - systemd merges every
+    # journald.conf.d drop-in from both /etc and /usr/lib into one list
+    # sorted by filename across both directories, and whichever sets a
+    # given directive last wins, regardless of which directory it came
+    # from. A "10-" prefix silently lost to the vendor's "40-" and kept
+    # writing to volatile /run the whole time despite installing cleanly -
+    # confirmed live on 2026-12-19 via `journalctl --header` still showing
+    # /run/log/journal after this ran with no errors.
+    # The restart alone isn't enough to take effect without a reboot -
+    # systemd-journal-flush.service (which migrates the live journal from
+    # volatile /run to persistent /var) only runs once per boot and doesn't
+    # re-fire just because journald restarted with a new Storage= value.
+    # Confirmed live on 2026-12-19: after the restart, `journalctl --header`
+    # still showed /run/log/journal with zero errors anywhere, right up
+    # until `journalctl --flush` was run by hand - this makes that step
+    # part of every build instead of something to remember after the fact.
+    $journaldInstallCommand = "sudo mkdir -p /etc/systemd/journald.conf.d " +
+        "&& sudo cp $RemoteDir/50-persistent-journal.conf /etc/systemd/journald.conf.d/50-persistent-journal.conf " +
+        "&& sudo systemctl restart systemd-journald " +
+        "&& sudo journalctl --flush"
+    $result = Invoke-SSHCommand -SSHSession $session -Command $journaldInstallCommand
+    Write-Host $result.Output
+    if ($result.Error) {
+        Write-Host $result.Error -ForegroundColor Yellow
+    }
+
+    if ($result.ExitStatus -ne 0) {
+        Write-Host "journald config install failed" -ForegroundColor Red
+        exit 1
+    }
+
+    Write-Host "Persistent journald config installed" -ForegroundColor Green
 }
 finally {
     Remove-SSHSession -SSHSession $session | Out-Null

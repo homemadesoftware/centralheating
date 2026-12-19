@@ -108,12 +108,80 @@ sudo chmod 600 /etc/udp-lambda-bridge-pi.env
 A re-imaged SD card loses this file, so it has to be recreated by hand
 again after any full Pi rebuild.
 
+`50-persistent-journal.conf` (committed, no secrets) is installed the same
+way, to `/etc/systemd/journald.conf.d/50-persistent-journal.conf`, on every
+build — `Storage=persistent` so `journalctl` survives a reboot (not just
+whatever's happened since the last one), capped at 200M/4 weeks so it
+can't quietly fill the SD card. Before this, `/var/log/journal` existing on
+disk wasn't actually enough on its own — `Storage=auto`'s default only
+persists if that directory is already there *when journald itself starts*,
+and on `toadmail-hub` it sat there empty for months without ever taking
+effect. The filename's `50-` prefix matters: Raspberry Pi OS ships its own
+`/usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf` forcing
+`Storage=volatile` (to spare the SD card by default), and systemd merges
+drop-ins from `/etc` and `/usr/lib` into one list sorted by filename across
+both directories — ours has to sort after `40-` or the vendor default
+silently wins, exactly as it did the first time this was deployed.
+`build-pi.ps1` also runs `journalctl --flush` right after the restart -
+`systemd-journal-flush.service` (the thing that actually migrates the live
+journal from volatile `/run` to persistent `/var`) only runs once per
+boot, so restarting journald with the new config isn't on its own enough
+to take effect before the next reboot.
+
 Useful commands once it's running:
 
 ```
 systemctl status udp-lambda-bridge-pi
 journalctl -u udp-lambda-bridge-pi -f
+journalctl --list-boots
 ```
+
+## Wifi reliability (toadmail-hub)
+
+`toadmail-hub` (2012 Pi Model B, no onboard wifi) connects over a USB wifi
+dongle (Ralink MT7601U) to SSID `You will be hacked`; `eth0` exists (a
+built-in USB-Ethernet adapter) but has never had a cable run to it.
+
+Weeks of symptoms that looked exactly like application-level bugs - "a
+boost/hot-water request gets accepted but nothing happens, works on a
+retry," and the bridge needing a manual reboot every so often - were
+root-caused on 2026-12-19 to **wifi channel congestion**, not to any bug in
+this bridge, the Lambda, or the Pico firmware (all independently checked
+and ruled out first). The access point serving `You will be hacked` was
+manually pinned to channel 6, the single most congested 2.4GHz channel on
+site (the same AP's own primary SSID, a neighbor's printer SoftAP, and a
+smart TV were all on it too). `dmesg` caught the live mechanism: `wlan0`
+cycling through failed 802.11 auth/associate attempts for minutes at a
+stretch - during which this bridge can't reach AWS *or* send UDP to the
+Pico, regardless of how correct its own code is. Fixed by pinning the AP to
+channel 11 instead (deliberately not left on Auto - channel 11 was already
+confirmed clear by scanning first). Measured improvement was dramatic:
+`/proc/net/wireless` link level -87dBm → -57dBm, quality 23 → 53 (out of a
+max around 70), retries 776 → 0.
+
+If bridge reliability regresses again, check the radio layer *first*,
+before assuming a code regression - this class of problem is otherwise
+indistinguishable from an application bug from the Pico/Lambda/app's point
+of view:
+
+```
+nmcli device wifi list          # which channel, how congested, whose SSIDs
+cat /proc/net/wireless          # link level/quality/retries right now
+dmesg -T | grep wlan0           # live auth/associate cycling, if any
+journalctl --list-boots         # needs 50-persistent-journal.conf (above) to span reboots
+```
+
+The AP in question is a DrayTek router, admin UI at `192.168.1.2`
+(http/https both open) - not discoverable from either side via an
+ARP/ping sweep, even a full sweep of the whole `/24` (it only ever showed
+up via an IPv6 router-advertisement MAC, `00:1d:aa:...`); had to be read
+off the device's own label in the end. A separate TP-Link at `192.168.1.1`
+is the actual internet gateway - the DrayTek just bridges onto the same
+flat L2 segment to provide `You will be hacked` (and its own primary SSID)
+as an access point, which is also why every device on this network ends up
+with an oddly broad `/16` netmask rather than `/24` (not itself a bug, just
+a side effect of there being no real routing boundary between the two
+address ranges in use).
 
 ## Read path (desired-state)
 
