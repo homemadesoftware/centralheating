@@ -70,15 +70,15 @@ static void BuildLine(char* out, int lineIndex, const HeatingStatus* status)
             break;
 
         case 3:
+            FormatDuration(duration, status->uptimeSeconds);
+            snprintf(out, DISPLAY_COLS + 1, "UP:%s", duration);
+            break;
+
+        case 4:
             // "Last seen" - time since a packet last actually arrived from
             // the bridge, not how long the connection itself has been up.
             FormatDuration(duration, status->secondsSinceLastContact);
             snprintf(out, DISPLAY_COLS + 1, "LSTS:%s", duration);
-            break;
-
-        case 4:
-            FormatDuration(duration, status->uptimeSeconds);
-            snprintf(out, DISPLAY_COLS + 1, "UP:%s", duration);
             break;
 
         case 5:
