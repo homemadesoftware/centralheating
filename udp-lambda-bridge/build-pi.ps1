@@ -111,8 +111,8 @@ try {
     # Same LF-normalize-via-tempfile as the .service file above - a stray
     # CRLF picked up from a Windows checkout is just as capable of
     # confusing journald's parser as it was of breaking ExecStart=.
-    $journaldConfContent = (Get-Content (Join-Path $scriptDir "persistent-journal.conf") -Raw) -replace "`r`n", "`n"
-    $journaldConfPath = Join-Path $env:TEMP "persistent-journal.conf"
+    $journaldConfContent = (Get-Content (Join-Path $scriptDir "50-persistent-journal.conf") -Raw) -replace "`r`n", "`n"
+    $journaldConfPath = Join-Path $env:TEMP "50-persistent-journal.conf"
     $journaldConfContent | Set-Content -Path $journaldConfPath -NoNewline
 
     Set-SCPItem -ComputerName $RemoteHost -Credential $credential -Path $journaldConfPath -Destination $RemoteDir -AcceptKey | Out-Null
@@ -122,8 +122,19 @@ try {
     # reapplied idempotently on every build so it survives an SD card
     # re-image the same way the service's enabled state does above, instead
     # of being a one-time manual step that quietly stops being true.
+    #
+    # Filename has to sort *after* Raspberry Pi OS's own vendor drop-in
+    # (/usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf, which
+    # forces Storage=volatile to spare the SD card) - systemd merges every
+    # journald.conf.d drop-in from both /etc and /usr/lib into one list
+    # sorted by filename across both directories, and whichever sets a
+    # given directive last wins, regardless of which directory it came
+    # from. A "10-" prefix silently lost to the vendor's "40-" and kept
+    # writing to volatile /run the whole time despite installing cleanly -
+    # confirmed live on 2026-12-19 via `journalctl --header` still showing
+    # /run/log/journal after this ran with no errors.
     $journaldInstallCommand = "sudo mkdir -p /etc/systemd/journald.conf.d " +
-        "&& sudo cp $RemoteDir/persistent-journal.conf /etc/systemd/journald.conf.d/10-persistent.conf " +
+        "&& sudo cp $RemoteDir/50-persistent-journal.conf /etc/systemd/journald.conf.d/50-persistent-journal.conf " +
         "&& sudo systemctl restart systemd-journald"
     $result = Invoke-SSHCommand -SSHSession $session -Command $journaldInstallCommand
     Write-Host $result.Output

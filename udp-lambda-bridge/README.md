@@ -108,14 +108,20 @@ sudo chmod 600 /etc/udp-lambda-bridge-pi.env
 A re-imaged SD card loses this file, so it has to be recreated by hand
 again after any full Pi rebuild.
 
-`persistent-journal.conf` (committed, no secrets) is installed the same
-way, to `/etc/systemd/journald.conf.d/10-persistent.conf`, on every build —
-`Storage=persistent` so `journalctl` survives a reboot (not just whatever's
-happened since the last one), capped at 200M/4 weeks so it can't quietly
-fill the SD card. Before this, `/var/log/journal` existing on disk wasn't
-actually enough on its own — `Storage=auto`'s default only persists if that
-directory is already there *when journald itself starts*, and on
-`toadmail-hub` it sat there empty for months without ever taking effect.
+`50-persistent-journal.conf` (committed, no secrets) is installed the same
+way, to `/etc/systemd/journald.conf.d/50-persistent-journal.conf`, on every
+build — `Storage=persistent` so `journalctl` survives a reboot (not just
+whatever's happened since the last one), capped at 200M/4 weeks so it
+can't quietly fill the SD card. Before this, `/var/log/journal` existing on
+disk wasn't actually enough on its own — `Storage=auto`'s default only
+persists if that directory is already there *when journald itself starts*,
+and on `toadmail-hub` it sat there empty for months without ever taking
+effect. The filename's `50-` prefix matters: Raspberry Pi OS ships its own
+`/usr/lib/systemd/journald.conf.d/40-rpi-volatile-storage.conf` forcing
+`Storage=volatile` (to spare the SD card by default), and systemd merges
+drop-ins from `/etc` and `/usr/lib` into one list sorted by filename across
+both directories — ours has to sort after `40-` or the vendor default
+silently wins, exactly as it did the first time this was deployed.
 
 Useful commands once it's running:
 
@@ -157,7 +163,7 @@ of view:
 nmcli device wifi list          # which channel, how congested, whose SSIDs
 cat /proc/net/wireless          # link level/quality/retries right now
 dmesg -T | grep wlan0           # live auth/associate cycling, if any
-journalctl --list-boots         # needs persistent-journal.conf (above) to span reboots
+journalctl --list-boots         # needs 50-persistent-journal.conf (above) to span reboots
 ```
 
 The AP in question is a DrayTek router, admin UI at `192.168.1.2`
