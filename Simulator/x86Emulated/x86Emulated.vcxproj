@@ -96,6 +96,8 @@
     <ClCompile Include="..\..\Common\MyLittleParser.c" />
     <ClCompile Include="..\..\Common\StatusBuilder.c" />
     <ClCompile Include="..\..\Common\StringUtils.c" />
+    <ClCompile Include="..\..\Common\HomeScreen.c" />
+    <ClCompile Include="..\..\Common\DiagnosticScreen.c" />
     <ClCompile Include="CrashDump.c" />
     <ClCompile Include="EmulatorEntryPoint.c" />
   </ItemGroup>
@@ -108,6 +110,10 @@
     <ClInclude Include="..\..\Common\MyLittleParser.h" />
     <ClInclude Include="..\..\Common\StatusBuilder.h" />
     <ClInclude Include="..\..\Common\StringUtils.h" />
+    <ClInclude Include="..\..\Common\DisplayLayout.h" />
+    <ClInclude Include="..\..\Common\HeatingStatus.h" />
+    <ClInclude Include="..\..\Common\HomeScreen.h" />
+    <ClInclude Include="..\..\Common\DiagnosticScreen.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

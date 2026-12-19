@@ -32,10 +32,11 @@ namespace CentralHeatingEmulator
     public delegate void SetRtcDelegate(ref DateTimeStruct dts);
     
     /// <summary>
-    /// Directly writes the buffer to display
+    /// Directly writes the buffer to display - 154 bytes is
+    /// DISPLAY_ROWS*DISPLAY_COLS (7x22) from Common/DisplayLayout.h.
     /// </summary>
     public delegate void WriteDisplayBufferDelegate(
-        [MarshalAs(UnmanagedType.LPArray, SizeConst = 32)]
+        [MarshalAs(UnmanagedType.LPArray, SizeConst = 154)]
         byte[] buffer);
 
     
@@ -84,7 +85,17 @@ namespace CentralHeatingEmulator
     public delegate void CrashDumpDelegate(
         [MarshalAs(UnmanagedType.LPStr)]
         string message);
-        
+
+    /// <summary>
+    /// Wifi connect state - 1 if connected, 0 if still (re)connecting (a
+    /// plain byte out-param, same as GetInputPortValuesDelegate, to match
+    /// the native side's unsigned char* exactly rather than marshaling a
+    /// 4-byte Win32 BOOL). Not real on the Pico yet (see
+    /// HardwareAbstraction.h) - this is the one platform where it's backed
+    /// by something a person can actually toggle.
+    /// </summary>
+    public delegate void GetWifiStateDelegate(ref byte isConnected);
+
 
     public struct EmulatedHardwareInfo
     {
@@ -157,5 +168,10 @@ namespace CentralHeatingEmulator
         /// Provides a crash dump
         /// </summary>
         public CrashDumpDelegate CrashDump;
+
+        /// <summary>
+        /// Wifi connect state
+        /// </summary>
+        public GetWifiStateDelegate GetWifiState;
     }
 }

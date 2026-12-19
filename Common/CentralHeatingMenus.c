@@ -48,6 +48,11 @@ void BuildCentralHeatingMenuDefinitions()
         AddMenuDefinition("Reset",  MENUID_TESTOUTPUT, MENUID_TEST_RESET);
         AddMenuDefinition("Return", MENUID_TESTOUTPUT, MENU_END_SENTINEL);
 
+    AddMenuDefinition("Diagnostics", 0, MENUID_DIAGNOSTICS);
+        AddMenuDefinition("Page Up",   MENUID_DIAGNOSTICS, MENUID_DIAG_PAGEUP);
+        AddMenuDefinition("Page Down", MENUID_DIAGNOSTICS, MENUID_DIAG_PAGEDOWN);
+        AddMenuDefinition("Return",    MENUID_DIAGNOSTICS, MENU_END_SENTINEL);
+
 }
 
  

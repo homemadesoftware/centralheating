@@ -48,6 +48,7 @@ HeartBeatDelegate               pHeartBeat;
 CrashDumpDelegate               pCrashDump;
 ReadLastNetworkPacketDelegate   pReadLastNetworkPacket;
 SendNetworkPacketDelegate       pSendNetworkPacket;
+GetWifiStateDelegate             pGetWifiState;
 
 
 // Forwward declare various APIs available from this board
@@ -66,6 +67,7 @@ void Hardware_GetUptimeSeconds(unsigned long* pValue);
 void Hardware_ScheduleUserCalls();
 void Hardware_ReadLastNetworkPacket(unsigned char* buffer, int maxLength);
 void Hardware_SendNetworkPacket(unsigned char* buffer);
+void Hardware_GetWifiState(unsigned char* isConnected);
 
 
 // currently selected/used i2c port for RTC
@@ -120,6 +122,7 @@ int main()
     pReadLastNetworkPacket = Hardware_ReadLastNetworkPacket;
     pSendNetworkPacket = Hardware_SendNetworkPacket;
     pCrashDump = Hardware_CrashDump;
+    pGetWifiState = Hardware_GetWifiState;
 
     UserProgram();
 
@@ -304,4 +307,12 @@ void Hardware_ReadLastNetworkPacket(unsigned char* buffer, int maxLength)
 void Hardware_SendNetworkPacket(unsigned char* buffer)
 {
     NetworkIo_Send(&networkIo, buffer);
+}
+
+// Not wired to the real wifi link state yet - this is here purely so this
+// board keeps compiling while the display redesign is built and tested in
+// the Simulator first. Always reports "connected".
+void Hardware_GetWifiState(unsigned char* isConnected)
+{
+    *isConnected = 1;
 }

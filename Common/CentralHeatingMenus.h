@@ -32,5 +32,9 @@
 #define MENUID_HOTWATER1HR  41
 #define MENUID_HOTWATERRST  42
 
-        
+#define MENUID_DIAGNOSTICS    50
+#define MENUID_DIAG_PAGEUP    51
+#define MENUID_DIAG_PAGEDOWN  52
+
+
 void BuildCentralHeatingMenuDefinitions();

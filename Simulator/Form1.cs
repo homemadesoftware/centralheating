@@ -99,6 +99,7 @@ namespace CentralHeatingEmulator
             hwInfo.ReadLastNetworkPacket = ReadLastNetworkPacket;
             hwInfo.SendNetworkPacket = SendNetworkPacket;
             hwInfo.CrashDump = CrashDump;
+            hwInfo.GetWifiState = GetWifiState;
 
             // Starts powered off - see btnPowerOn_Click/btnPowerOff_Click.
         }
@@ -223,24 +224,43 @@ namespace CentralHeatingEmulator
         }
 
 
+        // Matches Common/DisplayLayout.h's DISPLAY_ROWS/DISPLAY_COLS.
+        private const int DisplayRows = 7;
+        private const int DisplayCols = 22;
+
         /// <summary>
         /// Writes the buffer out
         /// </summary>
         /// <param name="buffer"></param>
         private void WriteDisplayBuffer(byte[] buffer)
         {
-            char[] charBuffer = new char[32];
+            int bufferSize = DisplayRows * DisplayCols;
+            char[] charBuffer = new char[bufferSize];
             for (int i = 0; i < charBuffer.Length; ++i)
             {
                 charBuffer[i] = ' ';
             }
 
-            for (int i = 0; i < Math.Min(buffer.Length, 32); ++i)
+            for (int i = 0; i < Math.Min(buffer.Length, bufferSize); ++i)
             {
                 charBuffer[i] = (char)buffer[i];
             }
-            string contents = new string(charBuffer);
-            lblDisplay.Text = contents.Substring(0, 16) + "\n" + contents.Substring(16, 16);
+
+            string[] rows = new string[DisplayRows];
+            for (int row = 0; row < DisplayRows; ++row)
+            {
+                rows[row] = new string(charBuffer, row * DisplayCols, DisplayCols);
+            }
+            lblDisplay.Text = string.Join("\n", rows);
+        }
+
+        /// <summary>
+        /// Wifi connect state, driven by chkWifiConnected so it can be
+        /// toggled live while testing.
+        /// </summary>
+        private void GetWifiState(ref byte isConnected)
+        {
+            isConnected = (byte)(chkWifiConnected.Checked ? 1 : 0);
         }
 
         private void SetRtc(ref DateTimeStruct dts)
