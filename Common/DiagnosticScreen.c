@@ -66,7 +66,7 @@ static void BuildLine(char* out, int lineIndex, const HeatingStatus* status)
             break;
 
         case 2:
-            snprintf(out, DISPLAY_COLS + 1, "WF:%s", status->wifiConnected ? "UP" : "DW");
+            snprintf(out, DISPLAY_COLS + 1, "WF:%s", status->wifiConnected ? "UP" : "DOWN");
             break;
 
         case 3:
@@ -81,8 +81,12 @@ static void BuildLine(char* out, int lineIndex, const HeatingStatus* status)
 
         case 5:
         {
+            // Show as much of the boot id as the row has room for, not an
+            // arbitrarily short slice of it.
+            const int labelWidth = 6; // "BOOT:."
+            int avail = DISPLAY_COLS - labelWidth;
             int len = (int)strlen(status->bootId);
-            const char* tail = len > 8 ? status->bootId + (len - 8) : status->bootId;
+            const char* tail = len > avail ? status->bootId + (len - avail) : status->bootId;
             snprintf(out, DISPLAY_COLS + 1, "BOOT:.%s", tail);
             break;
         }
