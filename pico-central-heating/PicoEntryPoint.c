@@ -312,12 +312,9 @@ void Hardware_SendNetworkPacket(unsigned char* buffer)
     NetworkIo_Send(&networkIo, buffer);
 }
 
-// Not wired to the real wifi link state yet - this is here purely so this
-// board keeps compiling while the display redesign is built and tested in
-// the Simulator first. Always reports "connected".
 void Hardware_GetWifiState(unsigned char* isConnected)
 {
-    *isConnected = 1;
+    *isConnected = NetworkIo_IsConnected(&networkIo);
 }
 
 void Hardware_GetSecondsSinceLastPacket(unsigned long* value)

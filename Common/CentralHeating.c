@@ -13,7 +13,7 @@
 #include "../Common/HomeScreen.h"
 #include "../Common/DiagnosticScreen.h"
 
-#define COMPILED_AT "20261206"
+#define COMPILED_AT "20261219"
 
 
 #define TEMPERATURE_BUFFER_SIZE     16

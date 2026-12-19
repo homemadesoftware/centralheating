@@ -162,3 +162,8 @@ unsigned long NetworkIo_SecondsSinceLastResponse(NetworkIo* pIo)
 	}
 	return (unsigned long)(absolute_time_diff_us(pIo->lastResponseAt, get_absolute_time()) / 1000000);
 }
+
+unsigned char NetworkIo_IsConnected(NetworkIo* pIo)
+{
+	return pIo->status == WifiConnected;
+}
