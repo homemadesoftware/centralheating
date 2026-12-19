@@ -256,8 +256,9 @@ namespace CentralHeatingEmulator
         }
 
         /// <summary>
-        /// Wifi connect state, driven by chkWifiConnected so it can be
-        /// toggled live while testing.
+        /// Wifi radio association state only - whether the bridge is
+        /// actually answering is a separate concern, see
+        /// chkBridgeResponding/ReadLastNetworkPacket below.
         /// </summary>
         private void GetWifiState(ref byte isConnected)
         {
@@ -335,9 +336,13 @@ namespace CentralHeatingEmulator
         }
 
         // Last content the device actually received - frozen while
-        // chkWifiConnected is unchecked, so a simulated wifi drop stops
-        // anything new from reaching it and CentralHeating.c's last-contact
-        // tracking drifts up, same as a real bridge outage would.
+        // chkBridgeResponding is unchecked, so a simulated bridge outage
+        // stops anything new from reaching it and CentralHeating.c's
+        // last-contact tracking drifts up, same as the real thing would.
+        // Deliberately independent of chkWifiConnected/GetWifiState below -
+        // the radio being associated and the bridge actually answering are
+        // two different failure modes in reality, so they're two separate
+        // controls here too.
         private string lastDeliveredNetworkPacket = "";
 
         private void ReadLastNetworkPacket(IntPtr data, int maxLength)
@@ -345,8 +350,9 @@ namespace CentralHeatingEmulator
             // Whatever is currently in txtDesiredState is served verbatim -
             // freely editable by hand too, not just via the three buttons
             // below, so malformed/edge-case blocks can be tested directly.
-            // Only while "connected" though - see lastDeliveredNetworkPacket.
-            if (chkWifiConnected.Checked)
+            // Only while the bridge is "responding" though - see
+            // lastDeliveredNetworkPacket.
+            if (chkBridgeResponding.Checked)
             {
                 lastDeliveredNetworkPacket = txtDesiredState.Text;
             }

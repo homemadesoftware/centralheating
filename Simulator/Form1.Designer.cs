@@ -79,6 +79,7 @@
             this.btnPowerOn = new System.Windows.Forms.Button();
             this.btnPowerOff = new System.Windows.Forms.Button();
             this.chkWifiConnected = new System.Windows.Forms.CheckBox();
+            this.chkBridgeResponding = new System.Windows.Forms.CheckBox();
             this.uiGroup.SuspendLayout();
             this.timerInterruptGroup.SuspendLayout();
             this.rtcGroup.SuspendLayout();
@@ -723,8 +724,8 @@
             // chkWifiConnected
             //
             this.chkWifiConnected.AutoSize = true;
-            this.chkWifiConnected.Checked = true;
-            this.chkWifiConnected.CheckState = System.Windows.Forms.CheckState.Checked;
+            this.chkWifiConnected.Checked = false;
+            this.chkWifiConnected.CheckState = System.Windows.Forms.CheckState.Unchecked;
             this.chkWifiConnected.Location = new System.Drawing.Point(220, 195);
             this.chkWifiConnected.Name = "chkWifiConnected";
             this.chkWifiConnected.Size = new System.Drawing.Size(103, 17);
@@ -732,8 +733,21 @@
             this.chkWifiConnected.Text = "Wifi Connected";
             this.chkWifiConnected.UseVisualStyleBackColor = true;
             //
+            // chkBridgeResponding
+            //
+            this.chkBridgeResponding.AutoSize = true;
+            this.chkBridgeResponding.Checked = false;
+            this.chkBridgeResponding.CheckState = System.Windows.Forms.CheckState.Unchecked;
+            this.chkBridgeResponding.Location = new System.Drawing.Point(220, 218);
+            this.chkBridgeResponding.Name = "chkBridgeResponding";
+            this.chkBridgeResponding.Size = new System.Drawing.Size(140, 17);
+            this.chkBridgeResponding.TabIndex = 18;
+            this.chkBridgeResponding.Text = "Bridge Responding";
+            this.chkBridgeResponding.UseVisualStyleBackColor = true;
+            //
             // groupBox2
             //
+            this.groupBox2.Controls.Add(this.chkBridgeResponding);
             this.groupBox2.Controls.Add(this.chkWifiConnected);
             this.groupBox2.Controls.Add(this.btnZoneBoostCancel);
             this.groupBox2.Controls.Add(this.btnZoneBoost);
@@ -842,6 +856,7 @@
         private System.Windows.Forms.Button btnPowerOn;
         private System.Windows.Forms.Button btnPowerOff;
         private System.Windows.Forms.CheckBox chkWifiConnected;
+        private System.Windows.Forms.CheckBox chkBridgeResponding;
     }
 }
 
