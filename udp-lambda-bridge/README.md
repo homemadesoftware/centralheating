@@ -122,6 +122,11 @@ effect. The filename's `50-` prefix matters: Raspberry Pi OS ships its own
 drop-ins from `/etc` and `/usr/lib` into one list sorted by filename across
 both directories — ours has to sort after `40-` or the vendor default
 silently wins, exactly as it did the first time this was deployed.
+`build-pi.ps1` also runs `journalctl --flush` right after the restart -
+`systemd-journal-flush.service` (the thing that actually migrates the live
+journal from volatile `/run` to persistent `/var`) only runs once per
+boot, so restarting journald with the new config isn't on its own enough
+to take effect before the next reboot.
 
 Useful commands once it's running:
 

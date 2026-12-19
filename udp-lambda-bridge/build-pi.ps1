@@ -133,9 +133,18 @@ try {
     # writing to volatile /run the whole time despite installing cleanly -
     # confirmed live on 2026-12-19 via `journalctl --header` still showing
     # /run/log/journal after this ran with no errors.
+    # The restart alone isn't enough to take effect without a reboot -
+    # systemd-journal-flush.service (which migrates the live journal from
+    # volatile /run to persistent /var) only runs once per boot and doesn't
+    # re-fire just because journald restarted with a new Storage= value.
+    # Confirmed live on 2026-12-19: after the restart, `journalctl --header`
+    # still showed /run/log/journal with zero errors anywhere, right up
+    # until `journalctl --flush` was run by hand - this makes that step
+    # part of every build instead of something to remember after the fact.
     $journaldInstallCommand = "sudo mkdir -p /etc/systemd/journald.conf.d " +
         "&& sudo cp $RemoteDir/50-persistent-journal.conf /etc/systemd/journald.conf.d/50-persistent-journal.conf " +
-        "&& sudo systemctl restart systemd-journald"
+        "&& sudo systemctl restart systemd-journald " +
+        "&& sudo journalctl --flush"
     $result = Invoke-SSHCommand -SSHSession $session -Command $journaldInstallCommand
     Write-Host $result.Output
     if ($result.Error) {
