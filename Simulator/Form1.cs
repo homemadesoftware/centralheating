@@ -168,6 +168,7 @@ namespace CentralHeatingEmulator
             lblDisplay.Text = "";
             lastKnownBootId = "";
             currentHotWaterDesiredState = "none";
+            lastDeliveredNetworkPacket = "";
             Array.Clear(zoneBoostDurationMs, 0, zoneBoostDurationMs.Length);
 
             btnPowerOn.Enabled = true;
@@ -333,12 +334,23 @@ namespace CentralHeatingEmulator
             picHeart.Visible = heartShown;
         }
 
+        // Last content the device actually received - frozen while
+        // chkWifiConnected is unchecked, so a simulated wifi drop stops
+        // anything new from reaching it and CentralHeating.c's last-contact
+        // tracking drifts up, same as a real bridge outage would.
+        private string lastDeliveredNetworkPacket = "";
+
         private void ReadLastNetworkPacket(IntPtr data, int maxLength)
         {
             // Whatever is currently in txtDesiredState is served verbatim -
             // freely editable by hand too, not just via the three buttons
             // below, so malformed/edge-case blocks can be tested directly.
-            byte[] bytes = Encoding.ASCII.GetBytes(txtDesiredState.Text);
+            // Only while "connected" though - see lastDeliveredNetworkPacket.
+            if (chkWifiConnected.Checked)
+            {
+                lastDeliveredNetworkPacket = txtDesiredState.Text;
+            }
+            byte[] bytes = Encoding.ASCII.GetBytes(lastDeliveredNetworkPacket);
             int copyLength = Math.Min(bytes.Length, maxLength - 1);
             Marshal.Copy(bytes, 0, data, copyLength);
             Marshal.WriteByte(data, copyLength, 0);
