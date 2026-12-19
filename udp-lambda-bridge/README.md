@@ -108,11 +108,21 @@ sudo chmod 600 /etc/udp-lambda-bridge-pi.env
 A re-imaged SD card loses this file, so it has to be recreated by hand
 again after any full Pi rebuild.
 
+`persistent-journal.conf` (committed, no secrets) is installed the same
+way, to `/etc/systemd/journald.conf.d/10-persistent.conf`, on every build —
+`Storage=persistent` so `journalctl` survives a reboot (not just whatever's
+happened since the last one), capped at 200M/4 weeks so it can't quietly
+fill the SD card. Before this, `/var/log/journal` existing on disk wasn't
+actually enough on its own — `Storage=auto`'s default only persists if that
+directory is already there *when journald itself starts*, and on
+`toadmail-hub` it sat there empty for months without ever taking effect.
+
 Useful commands once it's running:
 
 ```
 systemctl status udp-lambda-bridge-pi
 journalctl -u udp-lambda-bridge-pi -f
+journalctl --list-boots
 ```
 
 ## Read path (desired-state)

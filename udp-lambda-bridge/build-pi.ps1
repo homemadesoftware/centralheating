@@ -106,6 +106,37 @@ try {
     }
 
     Write-Host "Service installed, enabled and running" -ForegroundColor Green
+
+    Write-Host "Installing persistent journald config ..." -ForegroundColor Cyan
+    # Same LF-normalize-via-tempfile as the .service file above - a stray
+    # CRLF picked up from a Windows checkout is just as capable of
+    # confusing journald's parser as it was of breaking ExecStart=.
+    $journaldConfContent = (Get-Content (Join-Path $scriptDir "persistent-journal.conf") -Raw) -replace "`r`n", "`n"
+    $journaldConfPath = Join-Path $env:TEMP "persistent-journal.conf"
+    $journaldConfContent | Set-Content -Path $journaldConfPath -NoNewline
+
+    Set-SCPItem -ComputerName $RemoteHost -Credential $credential -Path $journaldConfPath -Destination $RemoteDir -AcceptKey | Out-Null
+    Remove-Item $journaldConfPath
+
+    # journald.conf.d/ drop-in rather than editing journald.conf directly -
+    # reapplied idempotently on every build so it survives an SD card
+    # re-image the same way the service's enabled state does above, instead
+    # of being a one-time manual step that quietly stops being true.
+    $journaldInstallCommand = "sudo mkdir -p /etc/systemd/journald.conf.d " +
+        "&& sudo cp $RemoteDir/persistent-journal.conf /etc/systemd/journald.conf.d/10-persistent.conf " +
+        "&& sudo systemctl restart systemd-journald"
+    $result = Invoke-SSHCommand -SSHSession $session -Command $journaldInstallCommand
+    Write-Host $result.Output
+    if ($result.Error) {
+        Write-Host $result.Error -ForegroundColor Yellow
+    }
+
+    if ($result.ExitStatus -ne 0) {
+        Write-Host "journald config install failed" -ForegroundColor Red
+        exit 1
+    }
+
+    Write-Host "Persistent journald config installed" -ForegroundColor Green
 }
 finally {
     Remove-SSHSession -SSHSession $session | Out-Null
