@@ -95,7 +95,7 @@ void TestAndDisplay(char *description, unsigned char output);
 void GetZoneActiveStates(unsigned char* zoneActive);
 void BuildHeatingStatus(HeatingStatus* status);
 void ProcessHeating();
-void StartHotWater();
+void StartHotWater(int durationSeconds);
 void StopHotWater();
 void StartZoneBoost(int zoneIndex, int durationSeconds);
 void StopZoneBoost(int zoneIndex);
@@ -236,7 +236,7 @@ void STDCALL Callback(int cookie)
                    }
                    else if (keys == KEY_FIRE && currentScreen != SCREEN_OUTPUTTEST)
                    {
-                       StartHotWater();
+                       StartHotWater(30 * 60);
                    }
                    DisplayMenuOnHardware();
                }
@@ -434,49 +434,114 @@ void HandleMenuCommand(int menuItem, int eventType)
     DateTimeStruct dt;
     switch (menuItem)
     {
-        case MENUID_HOTWATER30MIN :
-            StartHotWater();
+        // Every Boost case below is guarded on MENU_COMMAND (an explicit
+        // Select) - HandleMenuCommand also fires with MENU_HOVERED on
+        // every scroll-past, and both StartHotWater()/StartZoneBoost()
+        // always (re)arm, so an unguarded case would restart a boost just
+        // by scrolling past it.
+        case MENUID_BOOST_HW15 :
+            if (eventType == MENU_COMMAND)
+            {
+                StartHotWater(15 * 60);
+            }
             break;
 
-        case MENUID_HOTWATERRST :
-            StopHotWater();
+        case MENUID_BOOST_HW30 :
+            if (eventType == MENU_COMMAND)
+            {
+                StartHotWater(30 * 60);
+            }
             break;
 
-        // Guarded on MENU_COMMAND (an explicit Select), not left unguarded
-        // like MENUID_HOTWATER30MIN above - HandleMenuCommand also fires
-        // with MENU_HOVERED on every scroll-past, and StartZoneBoost()
-        // always (re)arms, so an unguarded case here would restart a
-        // zone's boost just by scrolling past it.
-        case MENUID_ZONEBOOST_LIVING15 :
-            if (eventType == MENU_COMMAND) { StartZoneBoost(0, 15 * 60); }
+        case MENUID_BOOST_HWCANCEL :
+            if (eventType == MENU_COMMAND)
+            {
+                StopHotWater();
+            }
             break;
 
-        case MENUID_ZONEBOOST_LIVING30 :
-            if (eventType == MENU_COMMAND) { StartZoneBoost(0, 30 * 60); }
+        case MENUID_BOOST_LIVING15 :
+            if (eventType == MENU_COMMAND)
+            {
+                StartZoneBoost(0, 15 * 60);
+            }
             break;
 
-        case MENUID_ZONEBOOST_KIDDIES15 :
-            if (eventType == MENU_COMMAND) { StartZoneBoost(1, 15 * 60); }
+        case MENUID_BOOST_LIVING30 :
+            if (eventType == MENU_COMMAND)
+            {
+                StartZoneBoost(0, 30 * 60);
+            }
             break;
 
-        case MENUID_ZONEBOOST_KIDDIES30 :
-            if (eventType == MENU_COMMAND) { StartZoneBoost(1, 30 * 60); }
+        case MENUID_BOOST_LIVINGCANCEL :
+            if (eventType == MENU_COMMAND)
+            {
+                StopZoneBoost(0);
+            }
             break;
 
-        case MENUID_ZONEBOOST_MASTER15 :
-            if (eventType == MENU_COMMAND) { StartZoneBoost(2, 15 * 60); }
+        case MENUID_BOOST_KIDDIES15 :
+            if (eventType == MENU_COMMAND)
+            {
+                StartZoneBoost(1, 15 * 60);
+            }
             break;
 
-        case MENUID_ZONEBOOST_MASTER30 :
-            if (eventType == MENU_COMMAND) { StartZoneBoost(2, 30 * 60); }
+        case MENUID_BOOST_KIDDIES30 :
+            if (eventType == MENU_COMMAND)
+            {
+                StartZoneBoost(1, 30 * 60);
+            }
             break;
 
-        case MENUID_ZONEBOOST_STUDY15 :
-            if (eventType == MENU_COMMAND) { StartZoneBoost(3, 15 * 60); }
+        case MENUID_BOOST_KIDDIESCANCEL :
+            if (eventType == MENU_COMMAND)
+            {
+                StopZoneBoost(1);
+            }
             break;
 
-        case MENUID_ZONEBOOST_STUDY30 :
-            if (eventType == MENU_COMMAND) { StartZoneBoost(3, 30 * 60); }
+        case MENUID_BOOST_MASTER15 :
+            if (eventType == MENU_COMMAND)
+            {
+                StartZoneBoost(2, 15 * 60);
+            }
+            break;
+
+        case MENUID_BOOST_MASTER30 :
+            if (eventType == MENU_COMMAND)
+            {
+                StartZoneBoost(2, 30 * 60);
+            }
+            break;
+
+        case MENUID_BOOST_MASTERCANCEL :
+            if (eventType == MENU_COMMAND)
+            {
+                StopZoneBoost(2);
+            }
+            break;
+
+        case MENUID_BOOST_STUDY15 :
+            if (eventType == MENU_COMMAND)
+            {
+                StartZoneBoost(3, 15 * 60);
+            }
+            break;
+
+        case MENUID_BOOST_STUDY30 :
+            if (eventType == MENU_COMMAND)
+            {
+                StartZoneBoost(3, 30 * 60);
+            }
+            break;
+
+        case MENUID_BOOST_STUDYCANCEL :
+            if (eventType == MENU_COMMAND)
+            {
+                StopZoneBoost(3);
+            }
             break;
 
         case MENUID_SETDATE :
@@ -934,9 +999,9 @@ void ProcessHeating()
 }
 
 
-void StartHotWater()
+void StartHotWater(int durationSeconds)
 {
-    AddSecondsToDateTime(&currentDateTime, 30 * 60, &provideHotwaterUntil);
+    AddSecondsToDateTime(&currentDateTime, durationSeconds, &provideHotwaterUntil);
 }
 
 void StopHotWater()
@@ -1028,12 +1093,13 @@ void ReportStatusAndProcessDesiredState()
         // when this differs from what was last actually applied - the whole
         // document gets reprocessed on every write, including ones that
         // didn't touch this field at all, so without this check an
-        // unrelated write would keep re-arming a fresh hour of hot water.
+        // unrelated write would keep re-arming a fresh 30 minutes of hot
+        // water.
         if (strcmp(parsedDesiredState, lastAppliedDesiredState) != 0)
         {
             if (strcmp(parsedDesiredState, "on") == 0)
             {
-                StartHotWater();
+                StartHotWater(30 * 60);
             }
             else if (strcmp(parsedDesiredState, "off") == 0)
             {
