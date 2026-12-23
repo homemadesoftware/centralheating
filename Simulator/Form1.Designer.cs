@@ -78,6 +78,8 @@
             this.powerGroup = new System.Windows.Forms.GroupBox();
             this.btnPowerOn = new System.Windows.Forms.Button();
             this.btnPowerOff = new System.Windows.Forms.Button();
+            this.chkWifiConnected = new System.Windows.Forms.CheckBox();
+            this.chkBridgeResponding = new System.Windows.Forms.CheckBox();
             this.uiGroup.SuspendLayout();
             this.timerInterruptGroup.SuspendLayout();
             this.rtcGroup.SuspendLayout();
@@ -98,9 +100,11 @@
             this.lblDisplay.Font = new System.Drawing.Font("Courier New", 12F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.lblDisplay.Location = new System.Drawing.Point(6, 16);
             this.lblDisplay.Name = "lblDisplay";
-            this.lblDisplay.Size = new System.Drawing.Size(183, 39);
+            this.lblDisplay.Size = new System.Drawing.Size(260, 140);
             this.lblDisplay.TabIndex = 0;
-            this.lblDisplay.Text = "1234567890123456\r\n1234567890123456";
+            this.lblDisplay.Text = "1234567890123456789012\r\n1234567890123456789012\r\n1234567890123456789012\r\n123456" +
+    "7890123456789012\r\n1234567890123456789012\r\n1234567890123456789012\r\n1234567890123" +
+    "456789012";
             // 
             // uiGroup
             // 
@@ -114,7 +118,7 @@
             this.uiGroup.Enabled = false;
             this.uiGroup.Location = new System.Drawing.Point(12, 12);
             this.uiGroup.Name = "uiGroup";
-            this.uiGroup.Size = new System.Drawing.Size(200, 189);
+            this.uiGroup.Size = new System.Drawing.Size(290, 300);
             this.uiGroup.TabIndex = 2;
             this.uiGroup.TabStop = false;
             this.uiGroup.Text = "User Interface";
@@ -123,7 +127,7 @@
             // 
             this.btnSelect.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(0)))), ((int)(((byte)(192)))), ((int)(((byte)(0)))));
             this.btnSelect.ForeColor = System.Drawing.Color.White;
-            this.btnSelect.Location = new System.Drawing.Point(47, 98);
+            this.btnSelect.Location = new System.Drawing.Point(47, 199);
             this.btnSelect.Name = "btnSelect";
             this.btnSelect.Size = new System.Drawing.Size(30, 30);
             this.btnSelect.TabIndex = 1;
@@ -138,7 +142,7 @@
             this.btnFire.BackColor = System.Drawing.Color.White;
             this.btnFire.Font = new System.Drawing.Font("Microsoft Sans Serif", 10F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.btnFire.ForeColor = System.Drawing.Color.Red;
-            this.btnFire.Location = new System.Drawing.Point(121, 98);
+            this.btnFire.Location = new System.Drawing.Point(121, 199);
             this.btnFire.Name = "btnFire";
             this.btnFire.Size = new System.Drawing.Size(30, 30);
             this.btnFire.TabIndex = 1;
@@ -152,7 +156,7 @@
             // 
             this.btnRight.BackColor = System.Drawing.Color.Black;
             this.btnRight.ForeColor = System.Drawing.Color.White;
-            this.btnRight.Location = new System.Drawing.Point(84, 98);
+            this.btnRight.Location = new System.Drawing.Point(84, 199);
             this.btnRight.Name = "btnRight";
             this.btnRight.Size = new System.Drawing.Size(30, 30);
             this.btnRight.TabIndex = 1;
@@ -166,7 +170,7 @@
             // 
             this.btnUp.BackColor = System.Drawing.Color.Black;
             this.btnUp.ForeColor = System.Drawing.Color.White;
-            this.btnUp.Location = new System.Drawing.Point(48, 61);
+            this.btnUp.Location = new System.Drawing.Point(48, 162);
             this.btnUp.Name = "btnUp";
             this.btnUp.Size = new System.Drawing.Size(30, 30);
             this.btnUp.TabIndex = 1;
@@ -180,7 +184,7 @@
             // 
             this.btnDown.BackColor = System.Drawing.Color.Black;
             this.btnDown.ForeColor = System.Drawing.Color.White;
-            this.btnDown.Location = new System.Drawing.Point(47, 137);
+            this.btnDown.Location = new System.Drawing.Point(47, 238);
             this.btnDown.Name = "btnDown";
             this.btnDown.Size = new System.Drawing.Size(30, 30);
             this.btnDown.TabIndex = 1;
@@ -194,7 +198,7 @@
             // 
             this.btnLeft.BackColor = System.Drawing.Color.Black;
             this.btnLeft.ForeColor = System.Drawing.Color.White;
-            this.btnLeft.Location = new System.Drawing.Point(10, 98);
+            this.btnLeft.Location = new System.Drawing.Point(10, 199);
             this.btnLeft.Name = "btnLeft";
             this.btnLeft.Size = new System.Drawing.Size(30, 30);
             this.btnLeft.TabIndex = 1;
@@ -214,7 +218,7 @@
             // 
             this.timerInterruptGroup.Controls.Add(this.label1);
             this.timerInterruptGroup.Controls.Add(this.txtInterruptCount);
-            this.timerInterruptGroup.Location = new System.Drawing.Point(228, 141);
+            this.timerInterruptGroup.Location = new System.Drawing.Point(318, 141);
             this.timerInterruptGroup.Name = "timerInterruptGroup";
             this.timerInterruptGroup.Size = new System.Drawing.Size(264, 55);
             this.timerInterruptGroup.TabIndex = 3;
@@ -242,7 +246,7 @@
             // 
             this.rtcGroup.Controls.Add(this.label2);
             this.rtcGroup.Controls.Add(this.txtRtcInternal);
-            this.rtcGroup.Location = new System.Drawing.Point(12, 207);
+            this.rtcGroup.Location = new System.Drawing.Point(12, 318);
             this.rtcGroup.Name = "rtcGroup";
             this.rtcGroup.Size = new System.Drawing.Size(200, 60);
             this.rtcGroup.TabIndex = 3;
@@ -282,7 +286,7 @@
             //
             this.powerGroup.Controls.Add(this.btnPowerOn);
             this.powerGroup.Controls.Add(this.btnPowerOff);
-            this.powerGroup.Location = new System.Drawing.Point(228, 262);
+            this.powerGroup.Location = new System.Drawing.Point(318, 262);
             this.powerGroup.Name = "powerGroup";
             this.powerGroup.Size = new System.Drawing.Size(264, 50);
             this.powerGroup.TabIndex = 4;
@@ -317,7 +321,7 @@
             this.inputsGroup.Controls.Add(this.chkInput3);
             this.inputsGroup.Controls.Add(this.chkInput2);
             this.inputsGroup.Controls.Add(this.chkInput1);
-            this.inputsGroup.Location = new System.Drawing.Point(228, 12);
+            this.inputsGroup.Location = new System.Drawing.Point(318, 12);
             this.inputsGroup.Name = "inputsGroup";
             this.inputsGroup.Size = new System.Drawing.Size(264, 55);
             this.inputsGroup.TabIndex = 3;
@@ -415,7 +419,7 @@
             this.outputsGroup.Controls.Add(this.chkOutput2);
             this.outputsGroup.Controls.Add(this.chkOutput1);
             this.outputsGroup.Enabled = false;
-            this.outputsGroup.Location = new System.Drawing.Point(228, 73);
+            this.outputsGroup.Location = new System.Drawing.Point(318, 73);
             this.outputsGroup.Name = "outputsGroup";
             this.outputsGroup.Size = new System.Drawing.Size(264, 55);
             this.outputsGroup.TabIndex = 3;
@@ -561,7 +565,7 @@
             // picHeart
             // 
             this.picHeart.Image = global::CentralHeatingEmulator.Properties.Resources.heart2;
-            this.picHeart.Location = new System.Drawing.Point(238, 218);
+            this.picHeart.Location = new System.Drawing.Point(328, 218);
             this.picHeart.Name = "picHeart";
             this.picHeart.Size = new System.Drawing.Size(40, 41);
             this.picHeart.TabIndex = 5;
@@ -572,7 +576,7 @@
             // 
             this.lblCrashMessage.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
             this.lblCrashMessage.Font = new System.Drawing.Font("Microsoft Sans Serif", 10F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
-            this.lblCrashMessage.Location = new System.Drawing.Point(12, 610);
+            this.lblCrashMessage.Location = new System.Drawing.Point(12, 721);
             this.lblCrashMessage.Name = "lblCrashMessage";
             this.lblCrashMessage.Size = new System.Drawing.Size(480, 44);
             this.lblCrashMessage.TabIndex = 4;
@@ -609,7 +613,7 @@
             // groupBox1
             // 
             this.groupBox1.Controls.Add(this.numTemperature);
-            this.groupBox1.Location = new System.Drawing.Point(12, 273);
+            this.groupBox1.Location = new System.Drawing.Point(12, 384);
             this.groupBox1.Name = "groupBox1";
             this.groupBox1.Size = new System.Drawing.Size(200, 56);
             this.groupBox1.TabIndex = 7;
@@ -717,8 +721,36 @@
             this.btnZoneBoostCancel.UseVisualStyleBackColor = true;
             this.btnZoneBoostCancel.Click += new System.EventHandler(this.btnZoneBoostCancel_Click);
             //
+            // chkWifiConnected
+            //
+            this.chkWifiConnected.AutoSize = true;
+            this.chkWifiConnected.Checked = false;
+            this.chkWifiConnected.CheckState = System.Windows.Forms.CheckState.Unchecked;
+            this.chkWifiConnected.Location = new System.Drawing.Point(220, 195);
+            this.chkWifiConnected.Name = "chkWifiConnected";
+            this.chkWifiConnected.Size = new System.Drawing.Size(103, 17);
+            this.chkWifiConnected.TabIndex = 17;
+            this.chkWifiConnected.Text = "Wifi Connected";
+            this.chkWifiConnected.UseVisualStyleBackColor = true;
+            this.chkWifiConnected.CheckedChanged += new System.EventHandler(this.chkWifiConnected_CheckedChanged);
+            //
+            // chkBridgeResponding
+            //
+            this.chkBridgeResponding.AutoSize = true;
+            this.chkBridgeResponding.Checked = false;
+            this.chkBridgeResponding.CheckState = System.Windows.Forms.CheckState.Unchecked;
+            this.chkBridgeResponding.Enabled = false;
+            this.chkBridgeResponding.Location = new System.Drawing.Point(220, 218);
+            this.chkBridgeResponding.Name = "chkBridgeResponding";
+            this.chkBridgeResponding.Size = new System.Drawing.Size(140, 17);
+            this.chkBridgeResponding.TabIndex = 18;
+            this.chkBridgeResponding.Text = "Bridge Responding";
+            this.chkBridgeResponding.UseVisualStyleBackColor = true;
+            //
             // groupBox2
-            // 
+            //
+            this.groupBox2.Controls.Add(this.chkBridgeResponding);
+            this.groupBox2.Controls.Add(this.chkWifiConnected);
             this.groupBox2.Controls.Add(this.btnZoneBoostCancel);
             this.groupBox2.Controls.Add(this.btnZoneBoost);
             this.groupBox2.Controls.Add(this.numZoneBoost);
@@ -728,7 +760,7 @@
             this.groupBox2.Controls.Add(this.btnDesiredStateNone);
             this.groupBox2.Controls.Add(this.txtDesiredState);
             this.groupBox2.Controls.Add(this.txtNetworkPacketOut);
-            this.groupBox2.Location = new System.Drawing.Point(12, 344);
+            this.groupBox2.Location = new System.Drawing.Point(12, 455);
             this.groupBox2.Name = "groupBox2";
             this.groupBox2.Size = new System.Drawing.Size(480, 253);
             this.groupBox2.TabIndex = 9;
@@ -740,7 +772,7 @@
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.BackColor = System.Drawing.SystemColors.ButtonFace;
-            this.ClientSize = new System.Drawing.Size(504, 663);
+            this.ClientSize = new System.Drawing.Size(600, 780);
             this.Controls.Add(this.groupBox2);
             this.Controls.Add(this.powerGroup);
             this.Controls.Add(this.groupBox1);
@@ -825,6 +857,8 @@
         private System.Windows.Forms.GroupBox powerGroup;
         private System.Windows.Forms.Button btnPowerOn;
         private System.Windows.Forms.Button btnPowerOff;
+        private System.Windows.Forms.CheckBox chkWifiConnected;
+        private System.Windows.Forms.CheckBox chkBridgeResponding;
     }
 }
 

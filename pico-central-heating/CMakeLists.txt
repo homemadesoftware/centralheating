@@ -49,6 +49,8 @@ add_executable(my_project
     ../Common/StatusBuilder.c
     ../Common/DesiredStateParser.c
     ../Common/MyLittleParser.c
+    ../Common/HomeScreen.c
+    ../Common/DiagnosticScreen.c
 )
 
 

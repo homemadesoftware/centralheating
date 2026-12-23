@@ -3,19 +3,13 @@
 #include "EPD_2in13_V3.h"
 #include "GUI_Paint.h"
 #include "Debug.h"
+#include "DisplayLayout.h"
 
-
-#define ROW_COUNT				2
-#define COL_COUNT				16
-
-#define FONT Font20
+#define FONT Font16
 #define TEXT_X 0
-#define TEXT_Y 30
+#define TEXT_Y 0
 
 unsigned char* imageBuffer;
-
-// Screen assumptions
-#define SCREEN_BUFFER_SIZE  32
 
 
 void PicoCH_InitialiseDisplay()
@@ -36,31 +30,26 @@ void PicoCH_InitialiseDisplay()
 
 void PicoCH_DirectWriteToDisplay(unsigned char* contents)
 {
-    // Take the entire buffer and write it to the screen
+    // Take the entire buffer and write it to the screen. Every row is
+    // always fully space-padded to DISPLAY_COLS by the renderers (see
+    // HomeScreen.c/DiagnosticScreen.c's WriteRow) - there's no embedded
+    // null to scan for within a row, so this just slices fixed-width
+    // chunks straight across.
     int row, col;
     unsigned char* p;
 
     Paint_Clear(WHITE);
 
     p = contents;
-    for (row = 0; row < ROW_COUNT; ++row)
+    for (row = 0; row < DISPLAY_ROWS; ++row)
     {
-        unsigned char rowContents[COL_COUNT + 1];
-        for (col = 0; col < COL_COUNT; ++col)
+        unsigned char rowContents[DISPLAY_COLS + 1];
+        for (col = 0; col < DISPLAY_COLS; ++col)
         {
-            if (*p != 0)
-            {
-                rowContents[col] = *p;
-                ++p;
-            }
-            else
-            {
-                rowContents[col] = ' ';
-                rowContents[col + 1] = 0;
-                break;
-            }
+            rowContents[col] = *p;
+            ++p;
         }
-        rowContents[col] = 0;
+        rowContents[DISPLAY_COLS] = 0;
 
         Paint_DrawString_EN(TEXT_X, TEXT_Y + row * FONT.Height, rowContents, &FONT, WHITE, BLACK);
     }

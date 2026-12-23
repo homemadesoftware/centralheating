@@ -151,3 +151,19 @@ bool has_time_passed_ms(absolute_time_t start_time, uint32_t interval_ms)
 	int64_t diff_us = absolute_time_diff_us(start_time, get_absolute_time());
 	return diff_us >= ((int64_t)interval_ms * 1000);
 }
+
+unsigned long NetworkIo_SecondsSinceLastResponse(NetworkIo* pIo)
+{
+	if (is_nil_time(pIo->lastResponseAt))
+	{
+		// Never heard from anyone yet - report time since boot instead,
+		// as if "last contact" were the moment we started listening.
+		return (unsigned long)(to_ms_since_boot(get_absolute_time()) / 1000);
+	}
+	return (unsigned long)(absolute_time_diff_us(pIo->lastResponseAt, get_absolute_time()) / 1000000);
+}
+
+unsigned char NetworkIo_IsConnected(NetworkIo* pIo)
+{
+	return pIo->status == WifiConnected;
+}

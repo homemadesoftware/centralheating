@@ -28,9 +28,38 @@
 #define MENUID_TEST_ZONE5   38
 #define MENUID_TEST_ZONE6   39
 
-#define MENUID_HOTWATER     40
-#define MENUID_HOTWATER1HR  41
-#define MENUID_HOTWATERRST  42
+#define MENUID_DIAGNOSTICS    50
+#define MENUID_DIAG_PAGEUP    51
+#define MENUID_DIAG_PAGEDOWN  52
 
-        
+// Single unified Boost menu - hot water and every named zone, all with
+// the same 15 Min/30 Min/Cancel shape.
+#define MENUID_BOOST                60
+
+#define MENUID_BOOST_HW             61
+#define MENUID_BOOST_HW15           62
+#define MENUID_BOOST_HW30           63
+#define MENUID_BOOST_HWCANCEL       64
+
+#define MENUID_BOOST_LIVING         65
+#define MENUID_BOOST_LIVING15       66
+#define MENUID_BOOST_LIVING30       67
+#define MENUID_BOOST_LIVINGCANCEL   68
+
+#define MENUID_BOOST_KIDDIES        69
+#define MENUID_BOOST_KIDDIES15      70
+#define MENUID_BOOST_KIDDIES30      71
+#define MENUID_BOOST_KIDDIESCANCEL  72
+
+#define MENUID_BOOST_MASTER         73
+#define MENUID_BOOST_MASTER15       74
+#define MENUID_BOOST_MASTER30       75
+#define MENUID_BOOST_MASTERCANCEL   76
+
+#define MENUID_BOOST_STUDY          77
+#define MENUID_BOOST_STUDY15        78
+#define MENUID_BOOST_STUDY30        79
+#define MENUID_BOOST_STUDYCANCEL    80
+
+
 void BuildCentralHeatingMenuDefinitions();

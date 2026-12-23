@@ -99,6 +99,8 @@ namespace CentralHeatingEmulator
             hwInfo.ReadLastNetworkPacket = ReadLastNetworkPacket;
             hwInfo.SendNetworkPacket = SendNetworkPacket;
             hwInfo.CrashDump = CrashDump;
+            hwInfo.GetWifiState = GetWifiState;
+            hwInfo.GetSecondsSinceLastPacket = GetSecondsSinceLastPacket;
 
             // Starts powered off - see btnPowerOn_Click/btnPowerOff_Click.
         }
@@ -167,6 +169,8 @@ namespace CentralHeatingEmulator
             lblDisplay.Text = "";
             lastKnownBootId = "";
             currentHotWaterDesiredState = "none";
+            lastDeliveredNetworkPacket = "";
+            lastPacketReceivedAt = DateTime.UtcNow;
             Array.Clear(zoneBoostDurationMs, 0, zoneBoostDurationMs.Length);
 
             btnPowerOn.Enabled = true;
@@ -223,24 +227,58 @@ namespace CentralHeatingEmulator
         }
 
 
+        // Matches Common/DisplayLayout.h's DISPLAY_ROWS/DISPLAY_COLS.
+        private const int DisplayRows = 7;
+        private const int DisplayCols = 22;
+
         /// <summary>
         /// Writes the buffer out
         /// </summary>
         /// <param name="buffer"></param>
         private void WriteDisplayBuffer(byte[] buffer)
         {
-            char[] charBuffer = new char[32];
+            int bufferSize = DisplayRows * DisplayCols;
+            char[] charBuffer = new char[bufferSize];
             for (int i = 0; i < charBuffer.Length; ++i)
             {
                 charBuffer[i] = ' ';
             }
 
-            for (int i = 0; i < Math.Min(buffer.Length, 32); ++i)
+            for (int i = 0; i < Math.Min(buffer.Length, bufferSize); ++i)
             {
                 charBuffer[i] = (char)buffer[i];
             }
-            string contents = new string(charBuffer);
-            lblDisplay.Text = contents.Substring(0, 16) + "\n" + contents.Substring(16, 16);
+
+            string[] rows = new string[DisplayRows];
+            for (int row = 0; row < DisplayRows; ++row)
+            {
+                rows[row] = new string(charBuffer, row * DisplayCols, DisplayCols);
+            }
+            lblDisplay.Text = string.Join("\n", rows);
+        }
+
+        /// <summary>
+        /// Wifi radio association state only - whether the bridge is
+        /// actually answering is a separate concern, see
+        /// chkBridgeResponding/ReadLastNetworkPacket below.
+        /// </summary>
+        private void GetWifiState(ref byte isConnected)
+        {
+            isConnected = (byte)(chkWifiConnected.Checked ? 1 : 0);
+        }
+
+        // There's no physical way to get a bridge response without a wifi
+        // link, so dropping wifi forces Bridge Responding off and disables
+        // it. Reconnecting wifi doesn't auto-recover it though - wifi being
+        // back up doesn't mean the bridge itself is reachable again, so
+        // that's left for the user to re-check deliberately.
+        private void chkWifiConnected_CheckedChanged(object sender, EventArgs e)
+        {
+            if (!chkWifiConnected.Checked)
+            {
+                chkBridgeResponding.Checked = false;
+            }
+            chkBridgeResponding.Enabled = chkWifiConnected.Checked;
         }
 
         private void SetRtc(ref DateTimeStruct dts)
@@ -313,15 +351,43 @@ namespace CentralHeatingEmulator
             picHeart.Visible = heartShown;
         }
 
+        // Last content the device actually received - frozen while
+        // chkBridgeResponding is unchecked, so a simulated bridge outage
+        // stops anything new from reaching it and CentralHeating.c's
+        // last-contact tracking drifts up, same as the real thing would.
+        // Deliberately independent of chkWifiConnected/GetWifiState below -
+        // the radio being associated and the bridge actually answering are
+        // two different failure modes in reality, so they're two separate
+        // controls here too.
+        private string lastDeliveredNetworkPacket = "";
+
+        // When a packet was actually last delivered - a real timestamp,
+        // not a content comparison, so GetSecondsSinceLastPacket below
+        // reflects whether the bridge is responding even when the
+        // desired-state content hasn't changed between polls.
+        private DateTime lastPacketReceivedAt = DateTime.UtcNow;
+
         private void ReadLastNetworkPacket(IntPtr data, int maxLength)
         {
             // Whatever is currently in txtDesiredState is served verbatim -
             // freely editable by hand too, not just via the three buttons
             // below, so malformed/edge-case blocks can be tested directly.
-            byte[] bytes = Encoding.ASCII.GetBytes(txtDesiredState.Text);
+            // Only while the bridge is "responding" though - see
+            // lastDeliveredNetworkPacket.
+            if (chkBridgeResponding.Checked)
+            {
+                lastDeliveredNetworkPacket = txtDesiredState.Text;
+                lastPacketReceivedAt = DateTime.UtcNow;
+            }
+            byte[] bytes = Encoding.ASCII.GetBytes(lastDeliveredNetworkPacket);
             int copyLength = Math.Min(bytes.Length, maxLength - 1);
             Marshal.Copy(bytes, 0, data, copyLength);
             Marshal.WriteByte(data, copyLength, 0);
+        }
+
+        private void GetSecondsSinceLastPacket(ref uint seconds)
+        {
+            seconds = (uint)Math.Max(0, (DateTime.UtcNow - lastPacketReceivedAt).TotalSeconds);
         }
 
         // Same id format the real Command Centre uses (AWS-BACKEND-SPEC.md) -

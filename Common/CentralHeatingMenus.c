@@ -11,11 +11,34 @@ void BuildCentralHeatingMenuDefinitions()
     
     InitialiseMenuDefinitions();
 
-    AddMenuDefinition("Hot Water", 0, MENUID_HOTWATER);
-        AddMenuDefinition("1 Hour",             MENUID_HOTWATER, MENUID_HOTWATER1HR);
-        AddMenuDefinition("Reset",              MENUID_HOTWATER, MENUID_HOTWATERRST);
-        AddMenuDefinition("Return",             MENUID_HOTWATER, MENU_END_SENTINEL);
-     
+    AddMenuDefinition("Boost", 0, MENUID_BOOST);
+        AddMenuDefinition("Hot Water", MENUID_BOOST, MENUID_BOOST_HW);
+            AddMenuDefinition("15 Min", MENUID_BOOST_HW, MENUID_BOOST_HW15);
+            AddMenuDefinition("30 Min", MENUID_BOOST_HW, MENUID_BOOST_HW30);
+            AddMenuDefinition("Cancel", MENUID_BOOST_HW, MENUID_BOOST_HWCANCEL);
+            AddMenuDefinition("Return", MENUID_BOOST_HW, MENU_END_SENTINEL);
+        AddMenuDefinition("Living",  MENUID_BOOST, MENUID_BOOST_LIVING);
+            AddMenuDefinition("15 Min", MENUID_BOOST_LIVING, MENUID_BOOST_LIVING15);
+            AddMenuDefinition("30 Min", MENUID_BOOST_LIVING, MENUID_BOOST_LIVING30);
+            AddMenuDefinition("Cancel", MENUID_BOOST_LIVING, MENUID_BOOST_LIVINGCANCEL);
+            AddMenuDefinition("Return", MENUID_BOOST_LIVING, MENU_END_SENTINEL);
+        AddMenuDefinition("Kiddies", MENUID_BOOST, MENUID_BOOST_KIDDIES);
+            AddMenuDefinition("15 Min", MENUID_BOOST_KIDDIES, MENUID_BOOST_KIDDIES15);
+            AddMenuDefinition("30 Min", MENUID_BOOST_KIDDIES, MENUID_BOOST_KIDDIES30);
+            AddMenuDefinition("Cancel", MENUID_BOOST_KIDDIES, MENUID_BOOST_KIDDIESCANCEL);
+            AddMenuDefinition("Return", MENUID_BOOST_KIDDIES, MENU_END_SENTINEL);
+        AddMenuDefinition("Master",  MENUID_BOOST, MENUID_BOOST_MASTER);
+            AddMenuDefinition("15 Min", MENUID_BOOST_MASTER, MENUID_BOOST_MASTER15);
+            AddMenuDefinition("30 Min", MENUID_BOOST_MASTER, MENUID_BOOST_MASTER30);
+            AddMenuDefinition("Cancel", MENUID_BOOST_MASTER, MENUID_BOOST_MASTERCANCEL);
+            AddMenuDefinition("Return", MENUID_BOOST_MASTER, MENU_END_SENTINEL);
+        AddMenuDefinition("Study",   MENUID_BOOST, MENUID_BOOST_STUDY);
+            AddMenuDefinition("15 Min", MENUID_BOOST_STUDY, MENUID_BOOST_STUDY15);
+            AddMenuDefinition("30 Min", MENUID_BOOST_STUDY, MENUID_BOOST_STUDY30);
+            AddMenuDefinition("Cancel", MENUID_BOOST_STUDY, MENUID_BOOST_STUDYCANCEL);
+            AddMenuDefinition("Return", MENUID_BOOST_STUDY, MENU_END_SENTINEL);
+        AddMenuDefinition("Return", MENUID_BOOST, MENU_END_SENTINEL);
+
     AddMenuDefinition("Set Clock", 0, MENUID_SETRTC);
         AddMenuDefinition("Set Date",            MENUID_SETRTC, MENUID_SETDATE);
             AddMenuDefinition("Day+",                MENUID_SETDATE, MENUID_ADDDAY);
@@ -47,6 +70,11 @@ void BuildCentralHeatingMenuDefinitions()
         AddMenuDefinition("HW", MENUID_TESTOUTPUT, MENUID_TEST_HW);
         AddMenuDefinition("Reset",  MENUID_TESTOUTPUT, MENUID_TEST_RESET);
         AddMenuDefinition("Return", MENUID_TESTOUTPUT, MENU_END_SENTINEL);
+
+    AddMenuDefinition("Diagnostics", 0, MENUID_DIAGNOSTICS);
+        AddMenuDefinition("Page Up",   MENUID_DIAGNOSTICS, MENUID_DIAG_PAGEUP);
+        AddMenuDefinition("Page Down", MENUID_DIAGNOSTICS, MENUID_DIAG_PAGEDOWN);
+        AddMenuDefinition("Return",    MENUID_DIAGNOSTICS, MENU_END_SENTINEL);
 
 }
 

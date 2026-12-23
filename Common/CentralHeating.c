@@ -8,11 +8,14 @@
 #include "../Common/OutputPins.h"
 #include "../Common/StatusBuilder.h"
 #include "../Common/DesiredStateParser.h"
+#include "../Common/DisplayLayout.h"
+#include "../Common/HeatingStatus.h"
+#include "../Common/HomeScreen.h"
+#include "../Common/DiagnosticScreen.h"
 
-#define COMPILED_AT "20261206"
+#define COMPILED_AT "20261219"
 
 
-#define SCREEN_BUFFER_SIZE          32
 #define TEMPERATURE_BUFFER_SIZE     16
 #define NETWORK_BUFFER_SIZE         384
 #define DESIRED_STATE_SIZE          32
@@ -35,30 +38,25 @@
 #define SCREEN_SETDATE      2
 #define SCREEN_SETTIME      3
 #define SCREEN_OUTPUTTEST   4
+#define SCREEN_DIAGNOSTICS  5
 
 
-#define ANIMATE_INPUTS      (0)
-#define ANIMATE_OUTPUTS     (1)
-#define ANIMATE_HW          (2)
-#define ANIMATE_VERSION     (3)
-#define ANIMATE_TEMPERATURE (4)
-
-
-// The boiler stops the pump 5 minutes after the boiler stops. 
+// The boiler stops the pump 5 minutes after the boiler stops.
 // We need an open valve (HOT WATER) to prevent overheat - 5 minutes and 10 seconds
 #define POST_SWITCH_OFF_PUMP_OVERRUN ((5 * 60) + 10) 
 
     
 
 // Globals
-unsigned char screenBuffer[SCREEN_BUFFER_SIZE + 1];
+unsigned char screenBuffer[DISPLAY_BUFFER_SIZE + 1];
 unsigned char temperatureBuffer[TEMPERATURE_BUFFER_SIZE];
+float lastTemperatureValue;
+unsigned char lastTemperatureValid;
 unsigned char lastKeys;
 unsigned char currentScreen;
 unsigned char flashDateTime;
 unsigned char lastInputState;
 unsigned char lastOutputState;
-unsigned char animationType;
 unsigned char hotWaterNeeded;
 DateTimeStruct currentDateTime;
 DateTimeStruct provideHotwaterUntil;
@@ -87,16 +85,20 @@ unsigned char zoneBoostActive[DESIRED_STATE_ZONE_COUNT];
 // Helpers
 void DisplayMenuOnHardware();
 void HandleMenuCommand(int menuItem, int eventType);
-void PartialWriteToScreen(int screenPosition, int maxLen, char *information);
+void PartialWriteToScreen(int row, int col, int maxLen, char *information);
 void ClearTopLine();
+void ClearContentRows();
+void RefreshScreen();
 void PreviewDateAdjustment();
 void PreviewTimeAdjustment();
 void TestAndDisplay(char *description, unsigned char output);
-void WriteCurrentTime();
-void AnimateScreen();
+void GetZoneActiveStates(unsigned char* zoneActive);
+void BuildHeatingStatus(HeatingStatus* status);
 void ProcessHeating();
-void StartHotWater();
+void StartHotWater(int durationSeconds);
 void StopHotWater();
+void StartZoneBoost(int zoneIndex, int durationSeconds);
+void StopZoneBoost(int zoneIndex);
 void ReadTemperatureData();
 void ReportStatusAndProcessDesiredState();
 void ResetDateTime(DateTimeStruct* dt);
@@ -115,8 +117,7 @@ void STDCALL UserProgram()
     flashDateTime = 0;
     lastInputState = 0;
     lastOutputState = 0;
-    animationType = ANIMATE_INPUTS;
-    
+
     // Reset the hot water timing
     provideHotwaterUntil.day = 0;
     provideHotwaterUntil.dayOfWeek = 0;
@@ -138,14 +139,14 @@ void STDCALL UserProgram()
 
 
     // Stuff screen with blanks
-	for (i = 0; i < SCREEN_BUFFER_SIZE; ++i)
+	for (i = 0; i < DISPLAY_BUFFER_SIZE; ++i)
     {
         screenBuffer[i] = ' ';
     }
 
     pWriteDisplayBuffer(screenBuffer);
 
-    
+
     // Reset to home screen
     currentScreen = SCREEN_HOME;
 
@@ -165,9 +166,10 @@ void STDCALL UserProgram()
 
     
     InitialiseMenuController();
+    RefreshScreen();
     DisplayMenuOnHardware();
-    
-    
+
+
 }
 
 
@@ -180,11 +182,7 @@ void STDCALL Callback(int cookie)
     switch (cookie)
     {
        case RTCUPDATECOOKIE :
-           if (currentScreen == SCREEN_HOME)
-           {
-		       WriteCurrentTime();
-           }
-           else if (currentScreen == SCREEN_SETDATE)
+           if (currentScreen == SCREEN_SETDATE)
            {
                if (flashDateTime)
                {
@@ -238,7 +236,7 @@ void STDCALL Callback(int cookie)
                    }
                    else if (keys == KEY_FIRE && currentScreen != SCREEN_OUTPUTTEST)
                    {
-                       StartHotWater();
+                       StartHotWater(30 * 60);
                    }
                    DisplayMenuOnHardware();
                }
@@ -254,10 +252,7 @@ void STDCALL Callback(int cookie)
        	   break;
 
        case SCREENACTIVITY :
-           if (currentScreen == SCREEN_HOME)
-           {
-               AnimateScreen();
-           }
+           RefreshScreen();
            break;
 
        case HEARTBEATCOOKIE: 
@@ -276,54 +271,162 @@ void STDCALL Callback(int cookie)
 
 void DisplayMenuOnHardware()
 {
-    // Renders the menu on the buffer, included scrolling
-    char buffer[SCREEN_BUFFER_SIZE / 2 + 1];
+    // Renders the menu on the buffer, included scrolling - always docked
+    // onto the last row, same as every screen.
+    char buffer[DISPLAY_COLS + 1];
     int i, j;
+    int menuRowOffset = (DISPLAY_ROWS - 1) * DISPLAY_COLS;
 
-    RenderMenuOnBuffer(buffer, SCREEN_BUFFER_SIZE / 2);
-    
+    RenderMenuOnBuffer(buffer, DISPLAY_COLS);
+
     j = 0;
-    for (i = 0; i < SCREEN_BUFFER_SIZE / 2; ++i)
+    for (i = 0; i < DISPLAY_COLS; ++i)
     {
         if (buffer[j] != 0)
         {
-            screenBuffer[i + SCREEN_BUFFER_SIZE / 2] = buffer[j++];
+            screenBuffer[menuRowOffset + i] = buffer[j++];
         }
         else
         {
-            screenBuffer[i + SCREEN_BUFFER_SIZE / 2] = ' ';
+            screenBuffer[menuRowOffset + i] = ' ';
         }
     }
 
-    pWriteDisplayBuffer(screenBuffer);    
+    pWriteDisplayBuffer(screenBuffer);
 }
 
 
 
-void PartialWriteToScreen(int screenPosition, int maxLen, char *information)
+void PartialWriteToScreen(int row, int col, int maxLen, char *information)
 {
     char *p = information;
     int i;
-    for (i = screenPosition; i < (screenPosition + maxLen); ++i)
+    int base = row * DISPLAY_COLS + col;
+    for (i = 0; i < maxLen; ++i)
     {
         if (*p == 0)
         {
-            screenBuffer[i] = ' ';
+            screenBuffer[base + i] = ' ';
         }
         else
         {
-            screenBuffer[i] = *p;
+            screenBuffer[base + i] = *p;
             ++p;
         }
     }
-    pWriteDisplayBuffer(screenBuffer);    
+    pWriteDisplayBuffer(screenBuffer);
 }
 
 
 
 void ClearTopLine()
 {
-    PartialWriteToScreen(0, 16, "");
+    PartialWriteToScreen(0, 0, DISPLAY_COLS, "");
+}
+
+
+
+// Blanks every row between the top (content preview) row and the bottom
+// (menu) row - used when entering Set Date/Set Time/Test Outputs, which
+// only ever write row 0, so the home screen's zone grid doesn't linger
+// behind them.
+void ClearContentRows()
+{
+    int row;
+    for (row = 1; row < DISPLAY_ROWS - 1; ++row)
+    {
+        PartialWriteToScreen(row, 0, DISPLAY_COLS, "");
+    }
+}
+
+
+
+// Builds the status snapshot and redraws whichever of the home/diagnostics
+// screens is currently active - a no-op for the other screens, which only
+// ever touch row 0 directly via PartialWriteToScreen. Called from the 1s
+// SCREENACTIVITY tick and immediately after anything that should be
+// reflected without waiting for that tick (paging, entering/leaving a
+// screen).
+void RefreshScreen()
+{
+    HeatingStatus status;
+
+    if (currentScreen != SCREEN_HOME && currentScreen != SCREEN_DIAGNOSTICS)
+    {
+        return;
+    }
+
+    BuildHeatingStatus(&status);
+
+    if (currentScreen == SCREEN_HOME)
+    {
+        HomeScreen_Render(screenBuffer, &status);
+    }
+    else
+    {
+        DiagnosticScreen_Render(screenBuffer, &status);
+    }
+
+    pWriteDisplayBuffer(screenBuffer);
+}
+
+
+
+// The effective state of each zone - the raw thermostat input OR'd with an
+// unexpired boost. Shared between ProcessHeating()'s boiler-enable decision
+// and the status snapshot the display renderers see, so the two can't drift
+// apart.
+void GetZoneActiveStates(unsigned char* zoneActive)
+{
+    unsigned char zones[DESIRED_STATE_ZONE_COUNT];
+    int i;
+
+    zones[0] = (lastInputState & INPUT_ZONE1) != 0;
+    zones[1] = (lastInputState & INPUT_ZONE2) != 0;
+    zones[2] = (lastInputState & INPUT_ZONE3) != 0;
+    zones[3] = (lastInputState & INPUT_ZONE4) != 0;
+    zones[4] = (lastInputState & INPUT_ZONE5) != 0;
+
+    for (i = 0; i < DESIRED_STATE_ZONE_COUNT; ++i)
+    {
+        zoneActive[i] = zones[i] || (CompareDateTime(&currentDateTime, &zoneBoostUntil[i]) < 0);
+    }
+}
+
+
+
+void BuildHeatingStatus(HeatingStatus* status)
+{
+    int i;
+    unsigned char wifiUp;
+
+    status->currentDateTime = currentDateTime;
+    status->temperatureText = temperatureBuffer;
+    status->temperatureValue = lastTemperatureValue;
+    status->temperatureValid = lastTemperatureValid;
+
+    GetZoneActiveStates(status->zoneActive);
+
+    status->boostActive = 0;
+    for (i = 0; i < DESIRED_STATE_ZONE_COUNT; ++i)
+    {
+        if (zoneBoostActive[i] && CompareDateTime(&currentDateTime, &zoneBoostUntil[i]) < 0)
+        {
+            status->boostActive = 1;
+        }
+    }
+
+    status->outputState = lastOutputState;
+    status->hotWaterNeeded = hotWaterNeeded;
+
+    status->version = COMPILED_AT;
+    status->bootId = bootId;
+    status->desiredStateId = lastDesiredStateId;
+    pGetUptimeSeconds(&status->uptimeSeconds);
+
+    pGetWifiState(&wifiUp);
+    status->wifiConnected = wifiUp;
+    pGetSecondsSinceLastPacket(&status->secondsSinceLastContact);
 }
 
 void HandleMenuCommand(int menuItem, int eventType)
@@ -331,12 +434,114 @@ void HandleMenuCommand(int menuItem, int eventType)
     DateTimeStruct dt;
     switch (menuItem)
     {
-        case MENUID_HOTWATER1HR :
-            StartHotWater();
+        // Every Boost case below is guarded on MENU_COMMAND (an explicit
+        // Select) - HandleMenuCommand also fires with MENU_HOVERED on
+        // every scroll-past, and both StartHotWater()/StartZoneBoost()
+        // always (re)arm, so an unguarded case would restart a boost just
+        // by scrolling past it.
+        case MENUID_BOOST_HW15 :
+            if (eventType == MENU_COMMAND)
+            {
+                StartHotWater(15 * 60);
+            }
             break;
 
-        case MENUID_HOTWATERRST :
-            StopHotWater();
+        case MENUID_BOOST_HW30 :
+            if (eventType == MENU_COMMAND)
+            {
+                StartHotWater(30 * 60);
+            }
+            break;
+
+        case MENUID_BOOST_HWCANCEL :
+            if (eventType == MENU_COMMAND)
+            {
+                StopHotWater();
+            }
+            break;
+
+        case MENUID_BOOST_LIVING15 :
+            if (eventType == MENU_COMMAND)
+            {
+                StartZoneBoost(0, 15 * 60);
+            }
+            break;
+
+        case MENUID_BOOST_LIVING30 :
+            if (eventType == MENU_COMMAND)
+            {
+                StartZoneBoost(0, 30 * 60);
+            }
+            break;
+
+        case MENUID_BOOST_LIVINGCANCEL :
+            if (eventType == MENU_COMMAND)
+            {
+                StopZoneBoost(0);
+            }
+            break;
+
+        case MENUID_BOOST_KIDDIES15 :
+            if (eventType == MENU_COMMAND)
+            {
+                StartZoneBoost(1, 15 * 60);
+            }
+            break;
+
+        case MENUID_BOOST_KIDDIES30 :
+            if (eventType == MENU_COMMAND)
+            {
+                StartZoneBoost(1, 30 * 60);
+            }
+            break;
+
+        case MENUID_BOOST_KIDDIESCANCEL :
+            if (eventType == MENU_COMMAND)
+            {
+                StopZoneBoost(1);
+            }
+            break;
+
+        case MENUID_BOOST_MASTER15 :
+            if (eventType == MENU_COMMAND)
+            {
+                StartZoneBoost(2, 15 * 60);
+            }
+            break;
+
+        case MENUID_BOOST_MASTER30 :
+            if (eventType == MENU_COMMAND)
+            {
+                StartZoneBoost(2, 30 * 60);
+            }
+            break;
+
+        case MENUID_BOOST_MASTERCANCEL :
+            if (eventType == MENU_COMMAND)
+            {
+                StopZoneBoost(2);
+            }
+            break;
+
+        case MENUID_BOOST_STUDY15 :
+            if (eventType == MENU_COMMAND)
+            {
+                StartZoneBoost(3, 15 * 60);
+            }
+            break;
+
+        case MENUID_BOOST_STUDY30 :
+            if (eventType == MENU_COMMAND)
+            {
+                StartZoneBoost(3, 30 * 60);
+            }
+            break;
+
+        case MENUID_BOOST_STUDYCANCEL :
+            if (eventType == MENU_COMMAND)
+            {
+                StopZoneBoost(3);
+            }
             break;
 
         case MENUID_SETDATE :
@@ -345,11 +550,12 @@ void HandleMenuCommand(int menuItem, int eventType)
                 currentScreen = SCREEN_SETDATE;
                 flashDateTime = 0;
                 ClearTopLine();
+                ClearContentRows();
             }
             else if (eventType == MENU_SUBMENUEXIT)
             {
                 currentScreen = SCREEN_HOME;
-                ClearTopLine();
+                RefreshScreen();
             }
             break;
 
@@ -359,11 +565,12 @@ void HandleMenuCommand(int menuItem, int eventType)
                 currentScreen = SCREEN_SETTIME;
                 flashDateTime = 0;
                 ClearTopLine();
+                ClearContentRows();
             }
             else if (eventType == MENU_SUBMENUEXIT)
             {
                 currentScreen = SCREEN_HOME;
-                ClearTopLine();
+                RefreshScreen();
             }
             break;
 
@@ -547,12 +754,43 @@ void HandleMenuCommand(int menuItem, int eventType)
             {
                currentScreen = SCREEN_OUTPUTTEST;
                ClearTopLine();
+               ClearContentRows();
                TestAndDisplay("Off", 0);
             }
             else if (eventType == MENU_SUBMENUEXIT)
             {
                 currentScreen = SCREEN_HOME;
-                ClearTopLine();
+                RefreshScreen();
+            }
+            break;
+
+        case MENUID_DIAGNOSTICS :
+            if (eventType == MENU_SUBMENUENTER)
+            {
+                currentScreen = SCREEN_DIAGNOSTICS;
+                DiagnosticScreen_Reset();
+                RefreshScreen();
+            }
+            else if (eventType == MENU_SUBMENUEXIT)
+            {
+                currentScreen = SCREEN_HOME;
+                RefreshScreen();
+            }
+            break;
+
+        case MENUID_DIAG_PAGEUP :
+            if (eventType == MENU_COMMAND)
+            {
+                DiagnosticScreen_PageUp();
+                RefreshScreen();
+            }
+            break;
+
+        case MENUID_DIAG_PAGEDOWN :
+            if (eventType == MENU_COMMAND)
+            {
+                DiagnosticScreen_PageDown();
+                RefreshScreen();
             }
             break;
                
@@ -626,23 +864,13 @@ void HandleMenuCommand(int menuItem, int eventType)
 
 
 
-void WriteCurrentTime()
-{
-    char strBuffer[10];
-    
-    pGetRtc(&currentDateTime);
-    FormatTime(strBuffer, &currentDateTime, 0);
-    PartialWriteToScreen(11, 5, strBuffer);
-}
-
-
 void PreviewTimeAdjustment()
 {
     char strBuffer[10];
     DateTimeStruct dt;
     pGetRtc(&dt);
     FormatTime(strBuffer, &dt, 1);
-    PartialWriteToScreen(0, 16, strBuffer);
+    PartialWriteToScreen(0, 0, DISPLAY_COLS, strBuffer);
 }
 
 
@@ -652,13 +880,13 @@ void PreviewDateAdjustment()
     DateTimeStruct dt;
     pGetRtc(&dt);
     FormatDate(strBuffer, &dt);
-    PartialWriteToScreen(0, 16, strBuffer);
+    PartialWriteToScreen(0, 0, DISPLAY_COLS, strBuffer);
 }
 
 
 void TestAndDisplay(char *description, unsigned char output)
 {
-    PartialWriteToScreen(0, 16, description);
+    PartialWriteToScreen(0, 0, DISPLAY_COLS, description);
     pSetOutputPortValues(output);
 }
 
@@ -669,10 +897,15 @@ void TestAndDisplay(char *description, unsigned char output)
 void ProcessHeating()
 {
     unsigned char inputs;
-    unsigned char zones[5];
     unsigned char boiler;
     unsigned char output;
+    unsigned char zoneActive[DESIRED_STATE_ZONE_COUNT];
 
+    // currentDateTime is the one shared clock everything else (boost
+    // expiry, display) reads between ticks - refreshed here since
+    // ProcessHeating() runs every second regardless of which screen is
+    // active (Test Outputs aside, where outputs are under manual control).
+    pGetRtc(&currentDateTime);
 
     // Look at the status of inputs
     inputs = 0;
@@ -680,22 +913,12 @@ void ProcessHeating()
 
     lastInputState = inputs;
 
-    zones[0] = inputs & INPUT_ZONE1;
-    zones[1] = inputs & INPUT_ZONE2;
-    zones[2] = inputs & INPUT_ZONE3;
-    zones[3] = inputs & INPUT_ZONE4;
-    zones[4] = inputs & INPUT_ZONE5;
-
     // A zone boost (see QUACK.md's "Zone boost" section) ORs with its
     // physical thermostat input rather than replacing it, and has to feed
     // into the boiler-enable decision below too - a boosted zone's
     // actuator opening with the boiler never firing wouldn't actually heat
     // anything.
-    unsigned char zoneActive[DESIRED_STATE_ZONE_COUNT];
-    for (int i = 0; i < DESIRED_STATE_ZONE_COUNT; ++i)
-    {
-        zoneActive[i] = zones[i] || (CompareDateTime(&currentDateTime, &zoneBoostUntil[i]) < 0);
-    }
+    GetZoneActiveStates(zoneActive);
 
     if (zoneActive[0] || zoneActive[1] || zoneActive[2] || zoneActive[3] || zoneActive[4])
     {
@@ -776,118 +999,31 @@ void ProcessHeating()
 }
 
 
-void AnimateScreen()
+void StartHotWater(int durationSeconds)
 {
-    unsigned char strBuffer[11];
-    unsigned char numericValue[2];
-    unsigned char zones[5];
-    unsigned char outputs[6];
-    unsigned char index;
-
-    if (animationType == ANIMATE_INPUTS)
-    {
-        zones[0] = lastInputState & INPUT_ZONE1;
-        zones[1] = lastInputState & INPUT_ZONE2;
-        zones[2] = lastInputState & INPUT_ZONE3;
-        zones[3] = lastInputState & INPUT_ZONE4;
-        zones[4] = lastInputState & INPUT_ZONE5;
-
-
-        strcpy(strBuffer, "Z ");
-        for (index = 0; index < 5; ++index)
-        {
-            if (zones[index])
-            {
-                numericValue[0] = '1' + index;
-                numericValue[1] = 0;
-                strcat(strBuffer, numericValue);
-            }
-            else
-            {
-                strcat(strBuffer, "_");
-            }
-        }
-    }
-    else if (animationType == ANIMATE_OUTPUTS)
-    {
-        outputs[0] = lastOutputState & OUTPUT_ACTUATOR1;
-        outputs[1] = lastOutputState & OUTPUT_ACTUATOR2;
-        outputs[2] = lastOutputState & OUTPUT_ACTUATOR3;
-        outputs[3] = lastOutputState & OUTPUT_ACTUATOR4;
-        outputs[4] = lastOutputState & OUTPUT_ACTUATOR5;
-        outputs[5] = lastOutputState & OUTPUT_ACTUATOR6;
-        
-        strcpy(strBuffer, "O ");
-        for (index = 0; index < 6; ++index)
-        {
-            if (outputs[index])
-            {
-                numericValue[0] = '1' + index;
-                numericValue[1] = 0;
-                strcat(strBuffer, numericValue);
-            }
-            else
-            {
-                strcat(strBuffer, "_");
-            }
-        }
-
-        if (lastOutputState & OUTPUT_HWACTUATOR)
-        {
-            strcat(strBuffer, "H");
-        }
-        else
-        {
-            strcat(strBuffer, "_");
-        }
-
-        if (lastOutputState & OUTPUT_BOILER)
-        {
-            strcat(strBuffer, "B");
-        }
-        else
-        {
-            strcat(strBuffer, "_");
-        }
-    }
-    else if (animationType == ANIMATE_HW)
-    {
-        strcpy(strBuffer, "HW ");
-        if (hotWaterNeeded)
-        {
-            strcat(strBuffer, "On");
-        }
-        else
-        {
-            strcat(strBuffer, "Off");
-        }
-    }
-    else if (animationType == ANIMATE_VERSION)
-    {
-        strcpy(strBuffer, COMPILED_AT);
-    }
-    else if (animationType == ANIMATE_TEMPERATURE)
-    {
-        strcpy(strBuffer, temperatureBuffer);
-    }
-
-    PartialWriteToScreen(0, 10, strBuffer);
-    animationType++;
-    if (animationType > ANIMATE_TEMPERATURE)
-    {
-        animationType = ANIMATE_INPUTS;
-    }
-}
-
-
-void StartHotWater()
-{
-    AddSecondsToDateTime(&currentDateTime, 3600, &provideHotwaterUntil);
+    AddSecondsToDateTime(&currentDateTime, durationSeconds, &provideHotwaterUntil);
 }
 
 void StopHotWater()
 {
     provideHotwaterUntil.year = 0;
+}
+
+// Always (re)arms, regardless of whether the zone is already boosted -
+// unlike the network path's "ignore if already boosted, no re-arming"
+// rule (see ReportStatusAndProcessDesiredState()), a deliberate button
+// press on the physical menu is unambiguous intent to (re)start exactly
+// this long, so it always takes effect.
+void StartZoneBoost(int zoneIndex, int durationSeconds)
+{
+    AddSecondsToDateTime(&currentDateTime, durationSeconds, &zoneBoostUntil[zoneIndex]);
+    zoneBoostActive[zoneIndex] = 1;
+}
+
+void StopZoneBoost(int zoneIndex)
+{
+    ResetDateTime(&zoneBoostUntil[zoneIndex]);
+    zoneBoostActive[zoneIndex] = 0;
 }
 
 // Zeroes every field, not just year - CompareDateTime() only needs year
@@ -909,12 +1045,15 @@ void ReadTemperatureData()
 {
     float value;
     pReadHotWaterTemperature(&value);
+    lastTemperatureValue = value;
     if (value >= -55 && value <= 125)
     {
+        lastTemperatureValid = 1;
         FloatToString(temperatureBuffer, TEMPERATURE_BUFFER_SIZE, (float)value);
     }
     else
     {
+        lastTemperatureValid = 0;
         strcpy(temperatureBuffer, "NO_READING");
     }
 }
@@ -954,12 +1093,13 @@ void ReportStatusAndProcessDesiredState()
         // when this differs from what was last actually applied - the whole
         // document gets reprocessed on every write, including ones that
         // didn't touch this field at all, so without this check an
-        // unrelated write would keep re-arming a fresh hour of hot water.
+        // unrelated write would keep re-arming a fresh 30 minutes of hot
+        // water.
         if (strcmp(parsedDesiredState, lastAppliedDesiredState) != 0)
         {
             if (strcmp(parsedDesiredState, "on") == 0)
             {
-                StartHotWater();
+                StartHotWater(30 * 60);
             }
             else if (strcmp(parsedDesiredState, "off") == 0)
             {
@@ -981,13 +1121,11 @@ void ReportStatusAndProcessDesiredState()
         {
             if (parsedZoneBoostDurationsMs[i] > 0 && !zoneBoostActive[i])
             {
-                AddSecondsToDateTime(&currentDateTime, (int)(parsedZoneBoostDurationsMs[i] / 1000), &zoneBoostUntil[i]);
-                zoneBoostActive[i] = 1;
+                StartZoneBoost(i, (int)(parsedZoneBoostDurationsMs[i] / 1000));
             }
             else if (parsedZoneBoostDurationsMs[i] == 0 && zoneBoostActive[i])
             {
-                ResetDateTime(&zoneBoostUntil[i]);
-                zoneBoostActive[i] = 0;
+                StopZoneBoost(i);
             }
         }
 

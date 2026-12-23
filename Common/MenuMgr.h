@@ -1,6 +1,6 @@
 // Menu constants
 #define MAX_MENU_DEPTH          3
-#define MAX_MENU_ITEMS          40
+#define MAX_MENU_ITEMS          70
 
 // Nav types
 #define NAVTYPE_LEFT            1

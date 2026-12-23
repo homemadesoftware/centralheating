@@ -41,5 +41,7 @@ typedef struct tagNetworkIo
 int NetworkIo_Init(NetworkIo* pIo, const unsigned char* ssid, const unsigned char* password, int port, OnReceiveCallback onReceive);
 int NetworkIo_Send(NetworkIo* pIo, const unsigned char* pszDataOut);
 int NetworkIo_Poll(NetworkIo* pIo);
+unsigned long NetworkIo_SecondsSinceLastResponse(NetworkIo* pIo);
+unsigned char NetworkIo_IsConnected(NetworkIo* pIo);
 
 #endif
