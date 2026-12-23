@@ -12,7 +12,7 @@ void BuildCentralHeatingMenuDefinitions()
     InitialiseMenuDefinitions();
 
     AddMenuDefinition("Hot Water", 0, MENUID_HOTWATER);
-        AddMenuDefinition("1 Hour",             MENUID_HOTWATER, MENUID_HOTWATER1HR);
+        AddMenuDefinition("30 Min",             MENUID_HOTWATER, MENUID_HOTWATER30MIN);
         AddMenuDefinition("Reset",              MENUID_HOTWATER, MENUID_HOTWATERRST);
         AddMenuDefinition("Return",             MENUID_HOTWATER, MENU_END_SENTINEL);
      
@@ -52,6 +52,25 @@ void BuildCentralHeatingMenuDefinitions()
         AddMenuDefinition("Page Up",   MENUID_DIAGNOSTICS, MENUID_DIAG_PAGEUP);
         AddMenuDefinition("Page Down", MENUID_DIAGNOSTICS, MENUID_DIAG_PAGEDOWN);
         AddMenuDefinition("Return",    MENUID_DIAGNOSTICS, MENU_END_SENTINEL);
+
+    AddMenuDefinition("Zone Boost", 0, MENUID_ZONEBOOST);
+        AddMenuDefinition("Living",  MENUID_ZONEBOOST, MENUID_ZONEBOOST_LIVING);
+            AddMenuDefinition("15 Min", MENUID_ZONEBOOST_LIVING, MENUID_ZONEBOOST_LIVING15);
+            AddMenuDefinition("30 Min", MENUID_ZONEBOOST_LIVING, MENUID_ZONEBOOST_LIVING30);
+            AddMenuDefinition("Return", MENUID_ZONEBOOST_LIVING, MENU_END_SENTINEL);
+        AddMenuDefinition("Kiddies", MENUID_ZONEBOOST, MENUID_ZONEBOOST_KIDDIES);
+            AddMenuDefinition("15 Min", MENUID_ZONEBOOST_KIDDIES, MENUID_ZONEBOOST_KIDDIES15);
+            AddMenuDefinition("30 Min", MENUID_ZONEBOOST_KIDDIES, MENUID_ZONEBOOST_KIDDIES30);
+            AddMenuDefinition("Return", MENUID_ZONEBOOST_KIDDIES, MENU_END_SENTINEL);
+        AddMenuDefinition("Master",  MENUID_ZONEBOOST, MENUID_ZONEBOOST_MASTER);
+            AddMenuDefinition("15 Min", MENUID_ZONEBOOST_MASTER, MENUID_ZONEBOOST_MASTER15);
+            AddMenuDefinition("30 Min", MENUID_ZONEBOOST_MASTER, MENUID_ZONEBOOST_MASTER30);
+            AddMenuDefinition("Return", MENUID_ZONEBOOST_MASTER, MENU_END_SENTINEL);
+        AddMenuDefinition("Study",   MENUID_ZONEBOOST, MENUID_ZONEBOOST_STUDY);
+            AddMenuDefinition("15 Min", MENUID_ZONEBOOST_STUDY, MENUID_ZONEBOOST_STUDY15);
+            AddMenuDefinition("30 Min", MENUID_ZONEBOOST_STUDY, MENUID_ZONEBOOST_STUDY30);
+            AddMenuDefinition("Return", MENUID_ZONEBOOST_STUDY, MENU_END_SENTINEL);
+        AddMenuDefinition("Return", MENUID_ZONEBOOST, MENU_END_SENTINEL);
 
 }
 

@@ -97,6 +97,8 @@ void BuildHeatingStatus(HeatingStatus* status);
 void ProcessHeating();
 void StartHotWater();
 void StopHotWater();
+void StartZoneBoost(int zoneIndex, int durationSeconds);
+void StopZoneBoost(int zoneIndex);
 void ReadTemperatureData();
 void ReportStatusAndProcessDesiredState();
 void ResetDateTime(DateTimeStruct* dt);
@@ -432,12 +434,49 @@ void HandleMenuCommand(int menuItem, int eventType)
     DateTimeStruct dt;
     switch (menuItem)
     {
-        case MENUID_HOTWATER1HR :
+        case MENUID_HOTWATER30MIN :
             StartHotWater();
             break;
 
         case MENUID_HOTWATERRST :
             StopHotWater();
+            break;
+
+        // Guarded on MENU_COMMAND (an explicit Select), not left unguarded
+        // like MENUID_HOTWATER30MIN above - HandleMenuCommand also fires
+        // with MENU_HOVERED on every scroll-past, and StartZoneBoost()
+        // always (re)arms, so an unguarded case here would restart a
+        // zone's boost just by scrolling past it.
+        case MENUID_ZONEBOOST_LIVING15 :
+            if (eventType == MENU_COMMAND) { StartZoneBoost(0, 15 * 60); }
+            break;
+
+        case MENUID_ZONEBOOST_LIVING30 :
+            if (eventType == MENU_COMMAND) { StartZoneBoost(0, 30 * 60); }
+            break;
+
+        case MENUID_ZONEBOOST_KIDDIES15 :
+            if (eventType == MENU_COMMAND) { StartZoneBoost(1, 15 * 60); }
+            break;
+
+        case MENUID_ZONEBOOST_KIDDIES30 :
+            if (eventType == MENU_COMMAND) { StartZoneBoost(1, 30 * 60); }
+            break;
+
+        case MENUID_ZONEBOOST_MASTER15 :
+            if (eventType == MENU_COMMAND) { StartZoneBoost(2, 15 * 60); }
+            break;
+
+        case MENUID_ZONEBOOST_MASTER30 :
+            if (eventType == MENU_COMMAND) { StartZoneBoost(2, 30 * 60); }
+            break;
+
+        case MENUID_ZONEBOOST_STUDY15 :
+            if (eventType == MENU_COMMAND) { StartZoneBoost(3, 15 * 60); }
+            break;
+
+        case MENUID_ZONEBOOST_STUDY30 :
+            if (eventType == MENU_COMMAND) { StartZoneBoost(3, 30 * 60); }
             break;
 
         case MENUID_SETDATE :
@@ -897,12 +936,29 @@ void ProcessHeating()
 
 void StartHotWater()
 {
-    AddSecondsToDateTime(&currentDateTime, 3600, &provideHotwaterUntil);
+    AddSecondsToDateTime(&currentDateTime, 30 * 60, &provideHotwaterUntil);
 }
 
 void StopHotWater()
 {
     provideHotwaterUntil.year = 0;
+}
+
+// Always (re)arms, regardless of whether the zone is already boosted -
+// unlike the network path's "ignore if already boosted, no re-arming"
+// rule (see ReportStatusAndProcessDesiredState()), a deliberate button
+// press on the physical menu is unambiguous intent to (re)start exactly
+// this long, so it always takes effect.
+void StartZoneBoost(int zoneIndex, int durationSeconds)
+{
+    AddSecondsToDateTime(&currentDateTime, durationSeconds, &zoneBoostUntil[zoneIndex]);
+    zoneBoostActive[zoneIndex] = 1;
+}
+
+void StopZoneBoost(int zoneIndex)
+{
+    ResetDateTime(&zoneBoostUntil[zoneIndex]);
+    zoneBoostActive[zoneIndex] = 0;
 }
 
 // Zeroes every field, not just year - CompareDateTime() only needs year
@@ -999,13 +1055,11 @@ void ReportStatusAndProcessDesiredState()
         {
             if (parsedZoneBoostDurationsMs[i] > 0 && !zoneBoostActive[i])
             {
-                AddSecondsToDateTime(&currentDateTime, (int)(parsedZoneBoostDurationsMs[i] / 1000), &zoneBoostUntil[i]);
-                zoneBoostActive[i] = 1;
+                StartZoneBoost(i, (int)(parsedZoneBoostDurationsMs[i] / 1000));
             }
             else if (parsedZoneBoostDurationsMs[i] == 0 && zoneBoostActive[i])
             {
-                ResetDateTime(&zoneBoostUntil[i]);
-                zoneBoostActive[i] = 0;
+                StopZoneBoost(i);
             }
         }
 
