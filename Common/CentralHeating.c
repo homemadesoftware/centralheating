@@ -99,6 +99,7 @@ void StartHotWater(int durationSeconds);
 void StopHotWater();
 void StartZoneBoost(int zoneIndex, int durationSeconds);
 void StopZoneBoost(int zoneIndex);
+unsigned char IsZoneBoostActive(int zoneIndex);
 void ReadTemperatureData();
 void ReportStatusAndProcessDesiredState();
 void ResetDateTime(DateTimeStruct* dt);
@@ -410,7 +411,7 @@ void BuildHeatingStatus(HeatingStatus* status)
     status->boostActive = 0;
     for (i = 0; i < DESIRED_STATE_ZONE_COUNT; ++i)
     {
-        if (zoneBoostActive[i] && CompareDateTime(&currentDateTime, &zoneBoostUntil[i]) < 0)
+        if (IsZoneBoostActive(i))
         {
             status->boostActive = 1;
         }
@@ -1026,6 +1027,16 @@ void StopZoneBoost(int zoneIndex)
     zoneBoostActive[zoneIndex] = 0;
 }
 
+// zoneBoostActive alone only means "a boost was started and never
+// explicitly cancelled" - it doesn't self-clear when the boost's time
+// runs out, so it can stay 1 long after the boost has actually finished.
+// Anything that needs to know whether a boost is in effect right now
+// (as opposed to "was ever armed") must also check the time.
+unsigned char IsZoneBoostActive(int zoneIndex)
+{
+    return zoneBoostActive[zoneIndex] && CompareDateTime(&currentDateTime, &zoneBoostUntil[zoneIndex]) < 0;
+}
+
 // Zeroes every field, not just year - CompareDateTime() only needs year
 // zeroed to treat this as "already expired" (it short-circuits on year
 // alone whenever years differ), but a fully zeroed struct leaves no stale
@@ -1113,13 +1124,17 @@ void ReportStatusAndProcessDesiredState()
         // this never has to compare against a clock minted elsewhere (see
         // QUACK.md's "Zone boost" section). Only the 0 -> non-zero edge
         // arms it, and only non-zero -> 0 cancels it; a boost request for a
-        // zone that's already boosted is a deliberate no-op (it doesn't
+        // zone that's currently boosted is a deliberate no-op (it doesn't
         // extend or re-arm), and the whole document being reprocessed on
         // every unrelated write can't silently re-arm a zone either, since
-        // that's not an edge.
+        // that's not an edge. This checks IsZoneBoostActive(), not the raw
+        // zoneBoostActive[i] flag - the flag alone stays 1 long after a
+        // boost's time has actually run out, which used to make a fresh
+        // boost request silently do nothing until an explicit cancel reset
+        // the flag.
         for (int i = 0; i < DESIRED_STATE_ZONE_COUNT; ++i)
         {
-            if (parsedZoneBoostDurationsMs[i] > 0 && !zoneBoostActive[i])
+            if (parsedZoneBoostDurationsMs[i] > 0 && !IsZoneBoostActive(i))
             {
                 StartZoneBoost(i, (int)(parsedZoneBoostDurationsMs[i] / 1000));
             }
