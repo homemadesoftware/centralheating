@@ -5,7 +5,7 @@
 #include "MyLittleParser.h"
 
 #define MAX_BOOT_ID_LENGTH 64
-#define ZONE_BOOST_VALUE_BUFFER_SIZE 32
+#define NUMERIC_VALUE_BUFFER_SIZE 32
 
 typedef struct tagDesiredStateBlockParsingState
 {
@@ -15,6 +15,7 @@ typedef struct tagDesiredStateBlockParsingState
 	int parsedDesiredStateMaxLength;
 	unsigned char parsedBootId[MAX_BOOT_ID_LENGTH];
 	long* parsedZoneBoostDurationsMs;
+	long* parsedHotWaterDurationMs;
 
 } DesiredStateBlockParsingState;
 
@@ -29,7 +30,8 @@ bool ParseDesiredStateBlock(
 	int parsedDesiredStateIdMaxLength,
 	unsigned char* parsedDesiredState,
 	int parsedDesiredStateMaxLength,
-	long* parsedZoneBoostDurationsMs)
+	long* parsedZoneBoostDurationsMs,
+	long* parsedHotWaterDurationMs)
 {
 	DesiredStateBlockParsingState blockParsingState;
 	blockParsingState.parsedDesiredStateId = parsedDesiredStateId;
@@ -37,11 +39,13 @@ bool ParseDesiredStateBlock(
 	blockParsingState.parsedDesiredState = parsedDesiredState;
 	blockParsingState.parsedDesiredStateMaxLength = parsedDesiredStateMaxLength;
 	blockParsingState.parsedZoneBoostDurationsMs = parsedZoneBoostDurationsMs;
+	blockParsingState.parsedHotWaterDurationMs = parsedHotWaterDurationMs;
 
 	// Initialise these in case we cannot parse anything.
 	blockParsingState.parsedDesiredState[0] = 0;
 	blockParsingState.parsedDesiredStateId[0] = 0;
 	blockParsingState.parsedBootId[0] = 0;
+	*blockParsingState.parsedHotWaterDurationMs = 0;
 	for (int i = 0; i < DESIRED_STATE_ZONE_COUNT; ++i)
 	{
 		blockParsingState.parsedZoneBoostDurationsMs[i] = 0;
@@ -86,6 +90,7 @@ void ParseLine(unsigned char* line, DesiredStateBlockParsingState* parsingState)
 	bool nextTokenIsState = false;
 	bool nextTokenIsStateId = false;
 	bool nextTokenIsBootId = false;
+	bool nextTokenIsHotWaterDuration = false;
 	int nextTokenIsZoneBoostIndex = 0; // 1-based zone awaiting its value; 0 = none pending
 
 	while (Next(&s))
@@ -97,6 +102,14 @@ void ParseLine(unsigned char* line, DesiredStateBlockParsingState* parsingState)
 		if (s.currentTokenLength == 2 && strncmp("hw", s.currentToken, 2) == 0)
 		{
 			nextTokenIsState = true;
+		}
+		// Three letters, not two - "hwd" (hot-water duration) is the one
+		// deliberate exception to the inbound table's two-letter convention,
+		// since it needs to read unambiguously next to "hw" rather than
+		// colliding with the single-digit zone-boost keys' "z" + digit shape.
+		else if (s.currentTokenLength == 3 && strncmp("hwd", s.currentToken, 3) == 0)
+		{
+			nextTokenIsHotWaterDuration = true;
 		}
 		else if (s.currentTokenLength == 2 && strncmp("id", s.currentToken, 2) == 0)
 		{
@@ -139,11 +152,18 @@ void ParseLine(unsigned char* line, DesiredStateBlockParsingState* parsingState)
 				"%.*s", s.currentTokenLength, s.currentToken);
 			nextTokenIsBootId = false;
 		}
+		else if (nextTokenIsHotWaterDuration)
+		{
+			unsigned char valueBuffer[NUMERIC_VALUE_BUFFER_SIZE];
+			snprintf(valueBuffer, sizeof(valueBuffer), "%.*s", s.currentTokenLength, s.currentToken);
+			*parsingState->parsedHotWaterDurationMs = atol((char*)valueBuffer);
+			nextTokenIsHotWaterDuration = false;
+		}
 		else if (nextTokenIsZoneBoostIndex > 0)
 		{
 			if (nextTokenIsZoneBoostIndex <= DESIRED_STATE_ZONE_COUNT)
 			{
-				unsigned char valueBuffer[ZONE_BOOST_VALUE_BUFFER_SIZE];
+				unsigned char valueBuffer[NUMERIC_VALUE_BUFFER_SIZE];
 				snprintf(valueBuffer, sizeof(valueBuffer), "%.*s", s.currentTokenLength, s.currentToken);
 				parsingState->parsedZoneBoostDurationsMs[nextTokenIsZoneBoostIndex - 1] = atol((char*)valueBuffer);
 			}

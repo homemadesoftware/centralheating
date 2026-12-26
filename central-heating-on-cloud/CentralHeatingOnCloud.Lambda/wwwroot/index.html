@@ -13,48 +13,90 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icons/icon-192.png" />
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
-  <meta name="theme-color" content="#0b1220" />
+  <meta name="theme-color" content="#f6f7f9" />
   <style>
-    :root { color-scheme: dark; }
+    :root { color-scheme: light; }
     body {
       margin: 0;
       min-height: 100vh;
-      background: #0b1220;
-      color: #eef1f6;
+      background: #f6f7f9;
+      color: #12161f;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      display: flex;
-      align-items: center;
-      justify-content: center;
     }
     main {
+      position: relative;
+      isolation: isolate;
       width: 100%;
-      max-width: 360px;
-      padding: 24px;
-      text-align: center;
+      max-width: 420px;
+      margin: 0 auto;
+      padding: 28px 20px 196px;
+      box-sizing: border-box;
     }
-    h1 { font-size: 18px; font-weight: 600; color: #9aa4b5; margin: 0 0 24px; }
-    #state {
-      font-size: 20px;
-      font-weight: 700;
-      padding: 16px;
-      margin-bottom: 12px;
+    h1 { font-size: 18px; font-weight: 600; color: #5b6472; margin: 0 0 10px; }
+    #dashboard { display: flex; flex-direction: column; gap: 14px; }
+    .toad-shower { position: absolute; top: 12px; right: 20px; height: 102px; width: auto; opacity: 0.6; pointer-events: none; z-index: -1; }
+    .toad-radiator { position: absolute; left: 50%; transform: translateX(-50%); bottom: 20px; width: 240px; height: auto; opacity: 0.4; pointer-events: none; z-index: -1; }
+    #temperature { font-size: 56px; font-weight: 800; line-height: 1; min-height: 1.1em; }
+    #temperature .unit { font-size: 32px; font-weight: 700; }
+    .temp-cold { color: #2563eb; }
+    .temp-lukewarm { color: #0e7490; }
+    .temp-warm { color: #b45309; }
+    .temp-hot { color: #dc2626; }
+    #subtitle { font-size: 13px; color: #5b6472; margin-top: 8px; min-height: 1em; }
+    .card {
+      background: #ffffff;
+      border: 1px solid #e2e5ea;
       border-radius: 12px;
-      background: #131c2e;
-      border: 1px solid #2a3548;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
     }
-    #temperature { font-size: 48px; font-weight: 800; margin-bottom: 12px; min-height: 1.1em; }
-    .temp-cold { color: #3b82f6; }
-    .temp-lukewarm { color: #22d3ee; }
-    .temp-warm { color: #eab308; }
-    .temp-hot { color: #ef4444; }
-    #last-command { font-size: 13px; color: #3ddc84; margin-bottom: 4px; min-height: 1em; }
-    #last-heard { font-size: 13px; color: #9aa4b5; margin-bottom: 20px; }
+    .card-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }
+    .card-label { flex: 1 1 180px; min-width: 0; font-size: 15px; font-weight: 600; }
+    .pill { flex: none; font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; white-space: nowrap; }
+    .pill-off { background: #eef0f4; color: #5b6472; }
+    .pill-on { background: #e3f7ea; color: #15803d; }
+    .pill-boosted { background: #fff2e0; color: #b45309; }
+    .card-actions { display: flex; gap: 8px; }
+    .card-actions button {
+      flex: 1;
+      padding: 10px;
+      border: none;
+      border-radius: 10px;
+      background: #eef0f4;
+      color: #12161f;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .cancel-button {
+      flex: none !important;
+      padding: 10px 14px !important;
+      background: transparent !important;
+      color: #c0392b !important;
+      border: 1px solid #f1d4d4 !important;
+    }
+    #footnote { font-size: 12px; color: #868fa0; line-height: 1.5; padding-top: 10px; border-top: 1px solid #e2e5ea; }
+    .link-button {
+      display: block;
+      margin: 6px auto 0;
+      background: none;
+      border: none;
+      font-size: 13px;
+      font-weight: 500;
+      color: #5b6472;
+      text-decoration: underline;
+      cursor: pointer;
+      font-family: inherit;
+      padding: 4px;
+    }
     .screen {
       background: #001a00;
       border: 2px solid #0a2a0a;
       border-radius: 8px;
       padding: 12px;
-      margin-bottom: 24px;
       text-align: left;
     }
     .screen-row { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -68,76 +110,42 @@
       border: 1px solid #0a3a0a;
       color: #0a3a0a;
     }
-    .cell.on {
-      color: #00ff41;
-      border-color: #00ff41;
-      text-shadow: 0 0 6px #00ff41;
-    }
-    .buttons { display: flex; gap: 12px; }
-    button {
-      flex: 1;
-      padding: 16px;
-      border: none;
-      border-radius: 12px;
-      font-size: 16px;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    #boost, #cancel { background: #1a2333; color: #eef1f6; }
-    #zone-boosts { margin-top: 24px; text-align: left; }
-    #zone-boosts h2 { font-size: 14px; font-weight: 600; color: #9aa4b5; margin: 0 0 10px; }
-    .zone-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 8px 0;
-      border-top: 1px solid #1a2333;
-    }
-    .zone-label { flex: 1; font-size: 14px; }
-    .zone-status { font-size: 12px; color: #3ddc84; min-width: 72px; text-align: right; }
-    .zone-button {
-      flex: none;
-      padding: 8px 14px;
-      border: none;
-      border-radius: 10px;
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-      background: #1a2333;
-      color: #eef1f6;
-    }
-    #error { margin-top: 16px; font-size: 13px; color: #ff6b6b; min-height: 1em; }
-    #key-setup p { color: #9aa4b5; font-size: 14px; margin-bottom: 16px; }
+    .cell.on { color: #00ff41; border-color: #00ff41; text-shadow: 0 0 6px #00ff41; }
+    #diagnostics-meta { font-size: 12px; color: #5b6472; margin-top: 10px; line-height: 1.6; }
+    #error { font-size: 13px; color: #c0392b; min-height: 1em; }
+    #key-setup p { color: #5b6472; font-size: 14px; margin-bottom: 16px; }
     #key-input {
       width: 100%;
       box-sizing: border-box;
       padding: 14px;
       margin-bottom: 12px;
       border-radius: 12px;
-      border: 1px solid #2a3548;
-      background: #131c2e;
-      color: #eef1f6;
+      border: 1px solid #d7dbe2;
+      background: #ffffff;
+      color: #12161f;
       font-size: 16px;
+      font-family: inherit;
     }
-    #key-save { width: 100%; background: #ff7a1a; color: #0b1220; }
-    #key-error { margin-top: 12px; font-size: 13px; color: #ff6b6b; min-height: 1em; }
-    .link {
-      margin-top: 20px;
-      background: none;
-      color: #9aa4b5;
-      font-size: 13px;
-      font-weight: 400;
-      text-decoration: underline;
-      padding: 4px;
+    #key-save {
+      width: 100%;
+      background: #b45309;
+      color: #ffffff;
+      border: none;
+      border-radius: 12px;
+      padding: 16px;
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
     }
+    #key-error { margin-top: 12px; font-size: 13px; color: #c0392b; min-height: 1em; }
     [hidden] { display: none !important; }
   </style>
 </head>
 <body>
   <main>
-    <h1>Central Heating</h1>
-
     <section id="key-setup" hidden>
+      <h1>Central Heating</h1>
       <p>Enter the app API key to connect to the house.</p>
       <input id="key-input" type="text" placeholder="API key" autocomplete="off" autocapitalize="off" spellcheck="false" />
       <button id="key-save">Save</button>
@@ -145,24 +153,41 @@
     </section>
 
     <section id="dashboard" hidden>
-      <div id="state">…</div>
-      <div id="temperature"></div>
-      <div id="last-command"></div>
-      <div id="last-heard"></div>
-      <div class="screen">
-        <div class="screen-row" id="screen-zones"></div>
-        <div class="screen-row" id="screen-actuators"></div>
+      <picture>
+        <source srcset="images/toad-shower.webp" type="image/webp" />
+        <img class="toad-shower" src="images/toad-shower.png" alt="" />
+      </picture>
+
+      <div>
+        <h1>Central Heating</h1>
+        <div id="temperature">…</div>
+        <div id="subtitle"></div>
       </div>
-      <div class="buttons">
-        <button id="boost">Hot Water ON</button>
-        <button id="cancel">Hot Water OFF</button>
-      </div>
-      <div id="zone-boosts">
-        <h2>Zone boosts</h2>
-        <div id="zone-boost-rows"></div>
-      </div>
+
+      <div id="cards"></div>
+
       <div id="error"></div>
-      <button id="change-key" class="link">Change API key</button>
+
+      <div id="footnote">
+        &ldquo;Boosted&rdquo; times are read straight from the house&rsquo;s own heartbeat (<code>zb1</code>&ndash;<code>zb5</code> / <code>hwb</code>) &mdash; not a guess this phone made and is hoping stays true.
+      </div>
+
+      <button id="toggle-diagnostics" class="link-button">Diagnostics</button>
+
+      <section id="diagnostics" hidden>
+        <div class="screen">
+          <div class="screen-row" id="screen-zones"></div>
+          <div class="screen-row" id="screen-actuators"></div>
+        </div>
+        <div id="diagnostics-meta"></div>
+      </section>
+
+      <button id="change-key" class="link-button">Change API key</button>
+
+      <picture>
+        <source srcset="images/toad-radiator.webp" type="image/webp" />
+        <img class="toad-radiator" src="images/toad-radiator.png" alt="" />
+      </picture>
     </section>
   </main>
   <script src="app.js"></script>

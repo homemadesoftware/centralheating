@@ -11,6 +11,12 @@
 // QUACK.md's "Zone boost" section for why - comparing a UTC timestamp minted
 // elsewhere against this device's hand-set RTC isn't safe across a BST
 // transition). 0 means "not boosted" for a zone.
+//
+// parsedHotWaterDurationMs is the same idea for hot water (wire key "hwd") -
+// only meaningful when parsedDesiredState comes back "on". 0 (or the key
+// being absent entirely) means "no duration specified" - the caller decides
+// what default that falls back to, this just reports what was actually on
+// the wire.
 bool ParseDesiredStateBlock(
 	const unsigned char* desiredStateBlock,
 	const unsigned char* myBootId,
@@ -19,6 +25,7 @@ bool ParseDesiredStateBlock(
 	int parsedDesiredStateIdMaxLength,
 	unsigned char* parsedDesiredState,
 	int parsedDesiredStateMaxLength,
-	long* parsedZoneBoostDurationsMs);
+	long* parsedZoneBoostDurationsMs,
+	long* parsedHotWaterDurationMs);
 
 #endif

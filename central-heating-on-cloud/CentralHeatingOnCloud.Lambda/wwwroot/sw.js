@@ -3,13 +3,17 @@
 // even available, so an unchanged CACHE_NAME here means a stale app.js/
 // index.html stays cached forever on returning devices, however many times
 // the Lambda gets redeployed.
-const CACHE_NAME = "central-heating-shell-v3";
+const CACHE_NAME = "central-heating-shell-v4";
 const SHELL_FILES = [
   "./",
   "app.js",
   "manifest.json",
   "icons/icon-192.png",
   "icons/icon-512.png",
+  "images/toad-shower.webp",
+  "images/toad-shower.png",
+  "images/toad-radiator.webp",
+  "images/toad-radiator.png",
 ];
 
 self.addEventListener("install", (event) => {

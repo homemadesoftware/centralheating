@@ -19,6 +19,7 @@ public sealed class DesiredStateDocument
     // not against anything S3/Lambda-side.
     private const string BootIdKey = "bi";
     private const string DesiredStateKey = "hw";
+    private const string HotWaterDurationKey = "hwd";
     private const string DesiredStateIdKey = "id";
     private const string ZoneBoostKeyPrefix = "z";
 
@@ -34,6 +35,14 @@ public sealed class DesiredStateDocument
     public string BootId { get; set; } = "";
     public string HotWater { get; set; } = "none"; // none|on|off
 
+    // Milliseconds to boost hot water for when HotWater is "on" - same
+    // duration-not-timestamp reasoning as ZoneBoostDurationMs below. 0 means
+    // "not client-supplied"; the Pico itself falls back to a fixed 30-minute
+    // default in that case (see QUACK.md's hwd row), and ExpireStaleEntries
+    // mirrors that same fallback below so this document's own notion of
+    // "could this still legitimately be active" agrees with the firmware's.
+    public long HotWaterDurationMs { get; set; }
+
     // Milliseconds to boost the zone for, applied once by the Pico on
     // receipt (mirrors StartHotWater()'s AddSecondsToDateTime pattern) -
     // deliberately not an absolute until-timestamp, since that would mean
@@ -48,12 +57,11 @@ public sealed class DesiredStateDocument
     public DateTimeOffset? HotWaterRequestedAtUtc { get; set; }
     public DateTimeOffset?[] ZoneBoostRequestedAtUtc { get; } = new DateTimeOffset?[ZoneCount];
 
-    // Mirrors the real durations applied on receipt (StartHotWater()'s
-    // hardcoded 3600s, and ZoneBoostMinutes in Routes.cs) plus a grace
-    // buffer, so a value that's been sitting here for far longer than it
-    // could ever legitimately still be in effect gets cleared before any
-    // write goes out - see ExpireStaleEntries.
-    public static readonly TimeSpan HotWaterOnDuration = TimeSpan.FromHours(1);
+    // Fallback used by ExpireStaleEntries when HotWaterDurationMs is 0 (an
+    // override requested before a duration was ever client-supplied) -
+    // mirrors the Pico's own hwd-absent fallback (see HotWaterDurationMs
+    // above), not an independent guess.
+    public static readonly TimeSpan DefaultHotWaterOnDuration = TimeSpan.FromMinutes(30);
     public static readonly TimeSpan ExpiryGrace = TimeSpan.FromMinutes(10);
 
     // Mirrors QUACK.md's own encoding rules: one "key value" per line, key
@@ -86,6 +94,10 @@ public sealed class DesiredStateDocument
             else if (key == DesiredStateKey)
             {
                 doc.HotWater = value;
+            }
+            else if (key == HotWaterDurationKey && long.TryParse(value, out var hotWaterDurationMs))
+            {
+                doc.HotWaterDurationMs = hotWaterDurationMs;
             }
             else if (key == DesiredStateRequestedAtKey)
             {
@@ -148,11 +160,15 @@ public sealed class DesiredStateDocument
     // judge it stale against.
     public void ExpireStaleEntries(DateTimeOffset now)
     {
-        if (HotWater == "on" && HotWaterRequestedAtUtc is { } hotWaterRequestedAt
-            && now - hotWaterRequestedAt > HotWaterOnDuration + ExpiryGrace)
+        if (HotWater == "on" && HotWaterRequestedAtUtc is { } hotWaterRequestedAt)
         {
-            HotWater = "none";
-            HotWaterRequestedAtUtc = null;
+            var effectiveDuration = HotWaterDurationMs > 0 ? TimeSpan.FromMilliseconds(HotWaterDurationMs) : DefaultHotWaterOnDuration;
+            if (now - hotWaterRequestedAt > effectiveDuration + ExpiryGrace)
+            {
+                HotWater = "none";
+                HotWaterRequestedAtUtc = null;
+                HotWaterDurationMs = 0;
+            }
         }
 
         for (var i = 0; i < ZoneCount; i++)
@@ -171,6 +187,7 @@ public sealed class DesiredStateDocument
         var text = new System.Text.StringBuilder();
         text.Append(BootIdKey).Append(' ').Append(BootId).Append('\n');
         text.Append(DesiredStateKey).Append(' ').Append(HotWater).Append('\n');
+        text.Append(HotWaterDurationKey).Append(' ').Append(HotWaterDurationMs).Append('\n');
 
         for (var i = 0; i < ZoneBoostDurationMs.Length; i++)
         {

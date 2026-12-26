@@ -16,7 +16,12 @@ public static class Routes
     private static readonly AmazonS3Client S3 = new();
 
     private const int MaxDesiredStateWriteAttempts = 3;
-    private const int ZoneBoostMinutes = 30;
+
+    // The only two durations the app's UI ever offers (see wwwroot) -
+    // kept as an explicit allow-list rather than any positive number so a
+    // malformed or hand-crafted request can't arm a boost for an
+    // arbitrary length of time.
+    private static readonly int[] AllowedBoostMinutes = [15, 30];
 
     public static void MapAll(WebApplication app)
     {
@@ -212,13 +217,22 @@ public static class Routes
                     return Results.BadRequest($"zone must be between 1 and {DesiredStateDocument.ZoneCount}");
                 }
 
-                // Duration is fixed server-side rather than client-supplied,
-                // and is a length of time, not a target timestamp - see
-                // QUACK.md's "Zone boost" section: the Pico applies it once,
-                // counting from its own clock, so expiry is Pico-owned and
-                // never depends on comparing this Lambda's UTC clock against
-                // the Pico's separately-set RTC.
-                var durationMs = request.Cancel ? 0 : ZoneBoostMinutes * 60_000L;
+                long durationMs = 0;
+                if (!request.Cancel)
+                {
+                    if (request.DurationMinutes is not int zoneDurationMinutes || !AllowedBoostMinutes.Contains(zoneDurationMinutes))
+                    {
+                        return Results.BadRequest($"duration-minutes is required and must be one of: {string.Join(", ", AllowedBoostMinutes)}");
+                    }
+
+                    // A length of time, not a target timestamp - see
+                    // QUACK.md's "Zone boost" section: the Pico applies it
+                    // once, counting from its own clock, so expiry is
+                    // Pico-owned and never depends on comparing this
+                    // Lambda's UTC clock against the Pico's separately-set
+                    // RTC.
+                    durationMs = zoneDurationMinutes * 60_000L;
+                }
 
                 var desiredStateId = await UpdateDesiredStateAsync(bucket, key, doc =>
                 {
@@ -237,10 +251,22 @@ public static class Routes
                     return Results.BadRequest("desired-state must be one of: none, on, off");
                 }
 
+                long hotWaterDurationMs = 0;
+                if (desiredState == "on")
+                {
+                    if (request.DurationMinutes is not int hotWaterDurationMinutes || !AllowedBoostMinutes.Contains(hotWaterDurationMinutes))
+                    {
+                        return Results.BadRequest($"duration-minutes is required and must be one of: {string.Join(", ", AllowedBoostMinutes)}");
+                    }
+
+                    hotWaterDurationMs = hotWaterDurationMinutes * 60_000L;
+                }
+
                 var desiredStateId = await UpdateDesiredStateAsync(bucket, key, doc =>
                 {
                     doc.BootId = request.BootId;
                     doc.HotWater = desiredState;
+                    doc.HotWaterDurationMs = hotWaterDurationMs;
                     doc.HotWaterRequestedAtUtc = desiredState == "on" ? DateTimeOffset.UtcNow : null;
                 });
 
@@ -340,8 +366,11 @@ public static class Routes
 // both. Zone is the same 1-5 numbering as QUACK's z1..z5/zone-boost-1..5 -
 // no separate zone-id scheme. Cancel only applies alongside Zone, and
 // defaults to false so a normal boost request can omit it entirely.
+// DurationMinutes is required alongside Zone (unless Cancel) and alongside
+// DesiredState "on" - see Routes.AllowedBoostMinutes.
 public record SetDesiredStateRequest(
     [property: System.Text.Json.Serialization.JsonPropertyName("boot-id")] string BootId,
     [property: System.Text.Json.Serialization.JsonPropertyName("desired-state")] string? DesiredState = null,
     [property: System.Text.Json.Serialization.JsonPropertyName("zone")] int? Zone = null,
-    [property: System.Text.Json.Serialization.JsonPropertyName("cancel")] bool Cancel = false);
+    [property: System.Text.Json.Serialization.JsonPropertyName("cancel")] bool Cancel = false,
+    [property: System.Text.Json.Serialization.JsonPropertyName("duration-minutes")] int? DurationMinutes = null);

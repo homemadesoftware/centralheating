@@ -20,7 +20,9 @@ void BuildStatus(
 	bool hotWaterOn,
 	unsigned char* version,
 	unsigned char* temperature,
-	unsigned char* lastFullfilledState)
+	unsigned char* lastFullfilledState,
+	long* zoneBoostRemainingMs,
+	long hotWaterBoostRemainingMs)
 {
 	*destination = 0;
 	AppendWithFormat(destination, maxLength, "boot-id %s\n", bootId);
@@ -42,6 +44,12 @@ void BuildStatus(
 	AppendWithFormat(destination, maxLength, "o4 %s\n", OnOff((outputs & OUTPUT_ACTUATOR4) != 0));
 	AppendWithFormat(destination, maxLength, "o5 %s\n", OnOff((outputs & OUTPUT_ACTUATOR5) != 0));
 	AppendWithFormat(destination, maxLength, "o6 %s\n", OnOff((outputs & OUTPUT_ACTUATOR6) != 0));
+	AppendWithFormat(destination, maxLength, "zb1 %ld\n", zoneBoostRemainingMs[0]);
+	AppendWithFormat(destination, maxLength, "zb2 %ld\n", zoneBoostRemainingMs[1]);
+	AppendWithFormat(destination, maxLength, "zb3 %ld\n", zoneBoostRemainingMs[2]);
+	AppendWithFormat(destination, maxLength, "zb4 %ld\n", zoneBoostRemainingMs[3]);
+	AppendWithFormat(destination, maxLength, "zb5 %ld\n", zoneBoostRemainingMs[4]);
+	AppendWithFormat(destination, maxLength, "hwb %ld\n", hotWaterBoostRemainingMs);
 	AppendWithFormat(destination, maxLength, "version %s\n", version);
 }
 
