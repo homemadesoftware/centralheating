@@ -7,3 +7,9 @@ infrastructure/*.tfplan
 # — they're encrypted at rest (see providers.tf's `encryption` block) and
 # tracked in git on purpose. Never remove the `encryption` block from
 # providers.tf without re-adding these to this file first.
+
+# One-off data dumps inspect-status-history.ps1 produces — real device
+# telemetry exported for a specific investigation, not something to keep
+# in version control (the script itself is the reusable part).
+status-history.csv
+status-history-events.csv
