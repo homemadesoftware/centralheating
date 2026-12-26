@@ -3,7 +3,7 @@
 // even available, so an unchanged CACHE_NAME here means a stale app.js/
 // index.html stays cached forever on returning devices, however many times
 // the Lambda gets redeployed.
-const CACHE_NAME = "central-heating-shell-v7";
+const CACHE_NAME = "central-heating-shell-v8";
 const SHELL_FILES = [
   // The toad images are inlined as base64 data: URIs directly in
   // index.html ("./" below) rather than served as separate files - see its
