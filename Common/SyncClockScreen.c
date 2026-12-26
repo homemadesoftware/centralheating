@@ -50,6 +50,9 @@ static void BuildLine(char* out, int lineIndex, const SyncClockStatus* status)
                 case CLOCKSYNC_TIMEDOUT:
                     snprintf(out, DISPLAY_COLS + 1, "No response");
                     break;
+                case CLOCKSYNC_REJECTED:
+                    snprintf(out, DISPLAY_COLS + 1, "Not synced");
+                    break;
             }
             break;
 
@@ -61,6 +64,17 @@ static void BuildLine(char* out, int lineIndex, const SyncClockStatus* status)
             else if (status->state == CLOCKSYNC_TIMEDOUT)
             {
                 snprintf(out, DISPLAY_COLS + 1, "Timed out - try again");
+            }
+            else if (status->state == CLOCKSYNC_REJECTED)
+            {
+                if (status->rejectReason == CLOCKSYNC_REJECT_TOOOLD)
+                {
+                    snprintf(out, DISPLAY_COLS + 1, "No data in 12h");
+                }
+                else
+                {
+                    snprintf(out, DISPLAY_COLS + 1, "Already synced");
+                }
             }
             break;
 

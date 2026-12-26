@@ -3,14 +3,16 @@
 
 #include "HardwareAbstraction.h"
 #include "DateTime.h"
+#include "ClockSyncGuard.h"
 
 // Mirrors QUACK.md's "Clock sync" states - CLOCKSYNC_IDLE is never actually
 // rendered (the screen is only entered once the menu arms a wait), kept
-// here so CentralHeating.c and this module agree on the same four values.
+// here so CentralHeating.c and this module agree on the same five values.
 #define CLOCKSYNC_IDLE      0
 #define CLOCKSYNC_WAITING   1
 #define CLOCKSYNC_SYNCED    2
 #define CLOCKSYNC_TIMEDOUT  3
+#define CLOCKSYNC_REJECTED  4
 
 typedef struct tagSyncClockStatus
 {
@@ -19,6 +21,9 @@ typedef struct tagSyncClockStatus
     long appliedDeltaSeconds;
     DateTimeStruct before;
     DateTimeStruct after;
+    // Only meaningful when state == CLOCKSYNC_REJECTED - one of
+    // ClockSyncGuard.h's CLOCKSYNC_REJECT_* values.
+    unsigned char rejectReason;
 } SyncClockStatus;
 
 // Renders the current page into buffer, except for the last row, which the

@@ -209,26 +209,52 @@ other field in this table.
 
 **Deliberately a delta, not an absolute time**, for the same reason as
 `z1`..`z5` above: an absolute time would have to be compared against the
-Pico's own hand-set RTC. A delta sidesteps that, and is also robust to
-sitting unconsumed for a while - RTC drift accumulates over weeks, so a
-delta computed from whenever the document was last written for an
-unrelated reason is still a good correction days later.
+Pico's own hand-set RTC. A delta sidesteps that, and tolerates sitting
+unconsumed for a while, since RTC drift accumulates slowly - but see the
+12-hour guard below for how far that tolerance actually goes.
 
 **Applying it is a deliberate, local, physical action** - the "Sync
 Clock" item under the Pico's own Set Clock menu, never triggered
 remotely. Selecting it arms a 20-second wait for the *next* UDP exchange
 with the hub (reusing the regular heartbeat/desired-state poll already
-happening every second - nothing new is sent to request this); whatever
-`ca` is present in that exchange is applied once, via
-`AddSecondsToDateTime`/`pSetRtc`, exactly as `StartHotWater()` already
-applies a duration to the clock. If nothing arrives within 20 seconds
-(hub/wifi unreachable), the attempt times out without touching the RTC.
-Leaving the menu (Return) while still waiting cancels the attempt the
-same way. This is why `ca` is never auto-applied: a bad or stale value
-pushed down automatically could silently throw off the heating schedule
-(`ProcessHeating`'s time-of-day checks) with nobody at the device to
-notice - requiring a physical button press bounds the blast radius to
-"something someone did just now, standing at the panel."
+happening every second - nothing new is sent to request this). If
+nothing arrives within 20 seconds (hub/wifi unreachable), the attempt
+times out without touching the RTC. Leaving the menu (Return) while
+still waiting cancels the attempt the same way. This is why `ca` is
+never auto-applied: a bad or stale value pushed down automatically could
+silently throw off the heating schedule (`ProcessHeating`'s time-of-day
+checks) with nobody at the device to notice - requiring a physical
+button press bounds the blast radius to "something someone did just now,
+standing at the panel."
+
+**Once a response is in hand, two guards decide whether it's actually
+usable** (`Common/ClockSyncGuard.c`'s `DecideClockSyncAction`, covered
+directly by `CommonTests` since nothing can wait 12 real hours to test
+the boundary on hardware or in the emulator):
+
+- **Too old.** The Pico tracks, in RAM, the uptime (`pGetUptimeSeconds` -
+  monotonic, untouched by `pSetRtc`, deliberately *not* the RTC this
+  feature exists to fix) at which the desired-state `id` last actually
+  changed. If nothing has changed in the last 12 hours - or nothing has
+  been seen at all yet this boot - Sync Clock refuses, on the reasoning
+  that a correction based on data this old isn't trustworthy enough to
+  act on (e.g. returning the day after a reboot with no other activity
+  in between). This also indirectly caps how large any single correction
+  can be: there's no separate clamp on `ca`'s value, but real drift
+  accumulates slowly, so 12 hours of it is still small.
+- **Already applied.** The Pico also remembers the `id` it used for its
+  last successful sync. `ca` only gets refreshed by the Lambda on a
+  write, same as `id` - so if nothing else has written to the document
+  since the last sync, attempting Sync Clock again would reapply the
+  exact same delta a second time, overcorrecting. Seeing the same `id`
+  again is rejected instead.
+
+Either rejection applies the RTC change to nothing, shows "Not synced"
+with the specific reason on screen, and otherwise behaves like a normal
+terminal outcome (same as Synced/Timed out) - the user has to leave and
+re-enter the menu to try again, which only succeeds once something else
+(a zone boost, a hot-water toggle - any write) gives the Lambda a reason
+to refresh `ca` against a current `id`.
 
 ## Processing model
 

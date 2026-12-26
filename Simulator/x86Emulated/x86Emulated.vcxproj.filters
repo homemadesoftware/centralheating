@@ -54,6 +54,9 @@
     <ClCompile Include="..\..\Common\SyncClockScreen.c">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\Common\ClockSyncGuard.c">
+      <Filter>Source Files</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\..\Common\CentralHeatingMenus.h">
@@ -93,6 +96,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="..\..\Common\SyncClockScreen.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\Common\ClockSyncGuard.h">
       <Filter>Header Files</Filter>
     </ClInclude>
   </ItemGroup>

@@ -13,6 +13,7 @@
 #include "../../Common/HardwareAbstraction.h"
 #include "../../Common/DateTime.h"
 #include "../../Common/DesiredStateParser.h"
+#include "../../Common/ClockSyncGuard.h"
 
 static int g_failureCount = 0;
 
@@ -339,6 +340,68 @@ static void TestParseDesiredStateBlock_ClockAdjustSecondsDefaultsToZero(void)
     ExpectEqLong(parsedClockAdjustSeconds, 0, "ca defaults to 0 when the key is absent entirely");
 }
 
+#define TWELVE_HOURS_IN_SECONDS (12UL * 60UL * 60UL)
+
+static void TestDecideClockSyncAction_NeverSeenAnyDesiredStateIsTooOld(void)
+{
+    unsigned char decision = DecideClockSyncAction(
+        1000000, 0, 0, TWELVE_HOURS_IN_SECONDS,
+        (const unsigned char*)"0000000000000002",
+        (const unsigned char*)"");
+
+    ExpectEqLong(decision, CLOCKSYNC_REJECT_TOOOLD, "never having seen a desired state is too old, however small uptime is");
+}
+
+static void TestDecideClockSyncAction_ExactlyAtThresholdIsStillAllowed(void)
+{
+    unsigned char decision = DecideClockSyncAction(
+        TWELVE_HOURS_IN_SECONDS, 0, 1, TWELVE_HOURS_IN_SECONDS,
+        (const unsigned char*)"0000000000000002",
+        (const unsigned char*)"");
+
+    ExpectEqLong(decision, CLOCKSYNC_PROCEED, "exactly 12h old is not yet \"more than\" 12h old");
+}
+
+static void TestDecideClockSyncAction_OneSecondPastThresholdIsTooOld(void)
+{
+    unsigned char decision = DecideClockSyncAction(
+        TWELVE_HOURS_IN_SECONDS + 1, 0, 1, TWELVE_HOURS_IN_SECONDS,
+        (const unsigned char*)"0000000000000002",
+        (const unsigned char*)"");
+
+    ExpectEqLong(decision, CLOCKSYNC_REJECT_TOOOLD, "one second past 12h old is too old");
+}
+
+static void TestDecideClockSyncAction_FreshAndDifferentIdProceeds(void)
+{
+    unsigned char decision = DecideClockSyncAction(
+        1000000, 999999, 1, TWELVE_HOURS_IN_SECONDS,
+        (const unsigned char*)"0000000000000002",
+        (const unsigned char*)"0000000000000001");
+
+    ExpectEqLong(decision, CLOCKSYNC_PROCEED, "fresh data with an id that differs from the last sync proceeds");
+}
+
+static void TestDecideClockSyncAction_SameIdAsLastSyncIsRejected(void)
+{
+    unsigned char decision = DecideClockSyncAction(
+        1000000, 999999, 1, TWELVE_HOURS_IN_SECONDS,
+        (const unsigned char*)"0000000000000002",
+        (const unsigned char*)"0000000000000002");
+
+    ExpectEqLong(decision, CLOCKSYNC_REJECT_ALREADYSYNCED, "the same id as the last successful sync is rejected, even though it's fresh");
+}
+
+static void TestDecideClockSyncAction_FirstEverSyncProceedsAgainstEmptyLastSyncedId(void)
+{
+    unsigned char decision = DecideClockSyncAction(
+        1000000, 999999, 1, TWELVE_HOURS_IN_SECONDS,
+        (const unsigned char*)"0000000000000002",
+        (const unsigned char*)"");
+
+    ExpectEqLong(decision, CLOCKSYNC_PROCEED, "the very first sync proceeds, since no id can match the empty \"never synced\" value");
+}
+
 int main(void)
 {
     TestSecondsBetweenDateTimes();
@@ -353,6 +416,12 @@ int main(void)
     TestParseDesiredStateBlock_ClockAdjustSeconds();
     TestParseDesiredStateBlock_ClockAdjustSecondsIgnoresBootIdGate();
     TestParseDesiredStateBlock_ClockAdjustSecondsDefaultsToZero();
+    TestDecideClockSyncAction_NeverSeenAnyDesiredStateIsTooOld();
+    TestDecideClockSyncAction_ExactlyAtThresholdIsStillAllowed();
+    TestDecideClockSyncAction_OneSecondPastThresholdIsTooOld();
+    TestDecideClockSyncAction_FreshAndDifferentIdProceeds();
+    TestDecideClockSyncAction_SameIdAsLastSyncIsRejected();
+    TestDecideClockSyncAction_FirstEverSyncProceedsAgainstEmptyLastSyncedId();
 
     if (g_failureCount == 0)
     {

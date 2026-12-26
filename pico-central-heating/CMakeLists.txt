@@ -52,6 +52,7 @@ add_executable(my_project
     ../Common/HomeScreen.c
     ../Common/DiagnosticScreen.c
     ../Common/SyncClockScreen.c
+    ../Common/ClockSyncGuard.c
 )
 
 

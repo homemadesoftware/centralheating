@@ -13,6 +13,7 @@
 #include "../Common/HomeScreen.h"
 #include "../Common/DiagnosticScreen.h"
 #include "../Common/SyncClockScreen.h"
+#include "../Common/ClockSyncGuard.h"
 
 #define COMPILED_AT "20261226"
 
@@ -53,6 +54,14 @@
 // send/receive cycle runs roughly once a second, so this comfortably covers
 // a few retries without feeling like it hangs.
 #define CLOCKSYNC_TIMEOUT_SECONDS 20
+
+// How old the data behind "ca" may be before Sync Clock refuses to apply
+// it - see QUACK.md's "Clock sync" section. Judged against uptime, not the
+// RTC, since that's the clock this feature exists to fix. This is also
+// what bounds the size of any single correction: real drift accumulates
+// slowly, so 12 hours of it is still small - there's no separate cap on
+// the delta's magnitude.
+#define CLOCKSYNC_MAX_DATA_AGE_SECONDS (12UL * 60UL * 60UL)
 
 
 // The boiler stops the pump 5 minutes after the boiler stops.
@@ -113,6 +122,15 @@ long clockSyncAppliedDeltaSeconds;
 DateTimeStruct clockSyncBefore;
 DateTimeStruct clockSyncAfter;
 
+// DecideClockSyncAction's inputs/output - see ClockSyncGuard.h. Updated
+// whenever the desired-state id actually changes (regardless of whether
+// Sync Clock is even in use), so the age check reflects "how long since
+// the hub last wrote anything", not just "since the menu was opened".
+unsigned long lastDesiredStateIdChangedAtUptimeSeconds;
+unsigned char hasSeenAnyDesiredState;
+unsigned char lastSyncedDesiredStateId[DESIRED_STATE_ID_SIZE];
+unsigned char clockSyncRejectReason;
+
 
 // Helpers
 void DisplayMenuOnHardware();
@@ -151,6 +169,8 @@ void STDCALL UserProgram()
     lastInputState = 0;
     lastOutputState = 0;
     clockSyncState = CLOCKSYNC_IDLE;
+    hasSeenAnyDesiredState = 0;
+    lastSyncedDesiredStateId[0] = 0;
 
     // Reset the hot water timing
     provideHotwaterUntil.day = 0;
@@ -404,6 +424,7 @@ void RefreshScreen()
         syncStatus.appliedDeltaSeconds = clockSyncAppliedDeltaSeconds;
         syncStatus.before = clockSyncBefore;
         syncStatus.after = clockSyncAfter;
+        syncStatus.rejectReason = clockSyncRejectReason;
         SyncClockScreen_Render(screenBuffer, &syncStatus);
         pWriteDisplayBuffer(screenBuffer);
         return;
@@ -1208,26 +1229,58 @@ void ReportStatusAndProcessDesiredState()
         &parsedHotWaterDurationMs,
         &parsedClockAdjustSeconds);
 
-    // "Sync Clock" - see QUACK.md's "Clock sync" section. Deliberately
-    // independent of isNewDesiredState above: a response worth treating as
-    // "the hub is reachable" might easily carry the very same
-    // desired-state-id as the last one already applied - ClockAdjustSeconds
-    // is refreshed by the Lambda on every *unrelated* write too (a zone
-    // boost, a hot-water toggle), not just on a fresh id - so gating on "is
-    // this new" the way hot water/zone boosts do would miss most responses.
-    // A packet actually arriving since the wait was armed (not "the id
-    // changed") is the only connectivity signal this needs.
+    // Tracks "how long since the hub last actually wrote anything", for
+    // DecideClockSyncAction's staleness check below - kept separate from
+    // the isNewDesiredState block further down (which is about applying
+    // hot water/zone boosts) since this needs to run before the Sync Clock
+    // check that follows, regardless of whether anything in that block
+    // applies this time round.
+    if (isNewDesiredState)
+    {
+        lastDesiredStateIdChangedAtUptimeSeconds = uptimeSeconds;
+        hasSeenAnyDesiredState = 1;
+    }
+
+    // "Sync Clock" - see QUACK.md's "Clock sync" section. The connectivity
+    // check (secondsSinceContact) is deliberately independent of
+    // isNewDesiredState above: a response worth treating as "the hub is
+    // reachable" might easily carry the very same desired-state-id as the
+    // last one already applied - ClockAdjustSeconds is refreshed by the
+    // Lambda on every *unrelated* write too (a zone boost, a hot-water
+    // toggle), not just on a fresh id - so gating connectivity on "is this
+    // new" the way hot water/zone boosts do would miss most responses. A
+    // packet actually arriving since the wait was armed (not "the id
+    // changed") is the only connectivity signal this needs. Once a response
+    // is in hand, DecideClockSyncAction decides whether its data is actually
+    // usable (fresh enough, not already consumed).
     if (clockSyncState == CLOCKSYNC_WAITING)
     {
         unsigned long secondsSinceContact;
         pGetSecondsSinceLastPacket(&secondsSinceContact);
         if (secondsSinceContact < clockSyncArmedSecondsSinceContact)
         {
-            clockSyncBefore = currentDateTime;
-            AddSecondsToDateTime(&currentDateTime, (int)parsedClockAdjustSeconds, &clockSyncAfter);
-            pSetRtc(&clockSyncAfter);
-            clockSyncAppliedDeltaSeconds = parsedClockAdjustSeconds;
-            clockSyncState = CLOCKSYNC_SYNCED;
+            unsigned char decision = DecideClockSyncAction(
+                uptimeSeconds,
+                lastDesiredStateIdChangedAtUptimeSeconds,
+                hasSeenAnyDesiredState,
+                CLOCKSYNC_MAX_DATA_AGE_SECONDS,
+                parsedDesiredStateId,
+                lastSyncedDesiredStateId);
+
+            if (decision == CLOCKSYNC_PROCEED)
+            {
+                clockSyncBefore = currentDateTime;
+                AddSecondsToDateTime(&currentDateTime, (int)parsedClockAdjustSeconds, &clockSyncAfter);
+                pSetRtc(&clockSyncAfter);
+                clockSyncAppliedDeltaSeconds = parsedClockAdjustSeconds;
+                strcpy(lastSyncedDesiredStateId, parsedDesiredStateId);
+                clockSyncState = CLOCKSYNC_SYNCED;
+            }
+            else
+            {
+                clockSyncRejectReason = decision;
+                clockSyncState = CLOCKSYNC_REJECTED;
+            }
         }
     }
 
