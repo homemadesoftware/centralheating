@@ -71,6 +71,7 @@ void FormatIso8601DateTime(char *buffer, int size, DateTimeStruct *pdt)
 void AddSecondsToDateTime(DateTimeStruct* pdt, int seconds, DateTimeStruct* result)
 {
     int secondsLeft, secondsAdded, secondsToNextMinute, numDays;
+    int secondsSubtracted, secondsToPrevMinute;
 
     // First copy
     result->day = pdt->day;
@@ -117,6 +118,64 @@ void AddSecondsToDateTime(DateTimeStruct* pdt, int seconds, DateTimeStruct* resu
                 }
             }
         }
+    }
+
+    // ...and the mirror image for a negative delta - Sync Clock needs this
+    // when the Pico is running ahead of real time (QUACK.md's "ca" can be
+    // negative), which no caller needed before it existed. Done in plain
+    // int locals, not the unsigned char fields directly - decrementing one
+    // of those below 0 wraps around (0 - 1 == 255) before a "< 0" check
+    // ever sees it.
+    if (secondsLeft < 0)
+    {
+        int secs = result->seconds;
+        int mins = result->minutes;
+        int hrs = result->hours;
+        int dy = result->day;
+        int mon = result->month;
+        int yr = result->year;
+
+        while (secondsLeft < 0)
+        {
+            secondsToPrevMinute = secs + 1;
+            secondsSubtracted = -secondsLeft < secondsToPrevMinute ? -secondsLeft : secondsToPrevMinute;
+            secs -= secondsSubtracted;
+            secondsLeft += secondsSubtracted;
+
+            // look for underflows
+            if (secs < 0)
+            {
+                secs = 59;
+                mins--;
+                if (mins < 0)
+                {
+                    mins = 59;
+                    hrs--;
+                    if (hrs < 0)
+                    {
+                        hrs = 23;
+                        dy--;
+                        if (dy < 1)
+                        {
+                            mon--;
+                            if (mon < 1)
+                            {
+                                mon = 12;
+                                yr--;
+                            }
+                            dy = DaysInMonthForYear(yr + 2000, mon);
+                        }
+                    }
+                }
+            }
+        }
+
+        result->seconds = (unsigned char)secs;
+        result->minutes = (unsigned char)mins;
+        result->hours = (unsigned char)hrs;
+        result->day = (unsigned char)dy;
+        result->month = (unsigned char)mon;
+        result->year = (unsigned char)yr;
     }
 }
 
