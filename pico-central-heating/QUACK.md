@@ -108,6 +108,7 @@ reads as "every command is being ignored," with no other symptom at all.
 | `hwd` | Hot-water boost duration, in **milliseconds** — only meaningful when `hw` is `on`. `0`, or the key being absent entirely, means "no duration specified"; the Pico falls back to a fixed default (currently 30 minutes) rather than treating that as "boost for zero seconds". Three letters, not the usual two, so it can't be confused with `z1`..`z9`'s shape. |
 | `z1`..`z5` | Per-zone temporary override duration, one line per zone — see "Zone boost" below |
 | `id` | Opaque, fixed-width token identifying this *entire* inbound block (hot water + all 5 zone boosts, as one atomic snapshot — not one id per field) — a zero-padded epoch-millisecond timestamp followed directly by a GUID (no separator), assigned when the block is written (not necessarily an S3/bucket version id — may be *generated from* one, but the Pico shouldn't assume the two are interchangeable) |
+| `ca` | Clock-adjust delta, in whole **seconds** (signed - positive means the Pico's clock is behind and should move forward). `0`, or the key being absent, means "no adjustment known." See "Clock sync" below - unlike every other field here, applying this is never automatic. |
 
 Unknown keys are ignored rather than treated as an error, so the format can
 grow without breaking older firmware.
@@ -195,6 +196,69 @@ Zone numbering is the same `z1`..`z5` used in the outbound table — no
 separate zone-id scheme. Room-name mapping (which zone is the living
 room, etc.) is a display-only concern for whatever's calling this API;
 nothing on the wire or in firmware knows zones by name.
+
+### Clock sync
+
+`ca` carries how many seconds the Pico's own RTC is currently believed to
+be off by - the Lambda computes it from the Pico's own self-reported
+`time` (outbound) against its own clock, converted to UK local time
+(BST/GMT-aware), every time it writes the desired-state document for any
+other reason (a zone boost, a hot-water override - there's no dedicated
+write just for this). It is **not** applied automatically, unlike every
+other field in this table.
+
+**Deliberately a delta, not an absolute time**, for the same reason as
+`z1`..`z5` above: an absolute time would have to be compared against the
+Pico's own hand-set RTC. A delta sidesteps that, and tolerates sitting
+unconsumed for a while, since RTC drift accumulates slowly - but see the
+12-hour guard below for how far that tolerance actually goes.
+
+**Applying it is a deliberate, local, physical action** - the "Sync
+Clock" item under the Pico's own Set Clock menu, never triggered
+remotely. Selecting it arms a 20-second window during which every
+regular heartbeat/desired-state poll (already happening every second;
+nothing new is sent to request this) gets evaluated by
+`Common/ClockSyncGuard.c`'s `DecideClockSyncAction`, covered directly by
+`CommonTests` since nothing can wait 12 real hours to exercise its
+boundary on hardware or in the emulator. There's deliberately no
+separate "a packet has actually arrived" check gating this - that was
+tried first and found unreliable, since packets arrive roughly once a
+second continuously regardless of content, making "has it arrived since
+arming" nearly impossible to distinguish from noise. `hasSeenAnyDesiredState`
+(below) already covers "nothing's ever come through at all" just as well.
+Leaving the menu (Return) while still waiting cancels the attempt. This
+is why `ca` is never auto-applied: a bad or stale value pushed down
+automatically could silently throw off the heating schedule
+(`ProcessHeating`'s time-of-day checks) with nobody at the device to
+notice - requiring a physical button press bounds the blast radius to
+"something someone did just now, standing at the panel."
+
+**Two guards decide whether a given response is actually usable:**
+
+- **Too old.** The Pico tracks, in RAM, the uptime (`pGetUptimeSeconds` -
+  monotonic, untouched by `pSetRtc`, deliberately *not* the RTC this
+  feature exists to fix) at which the desired-state `id` last actually
+  changed. If nothing has changed in the last 12 hours - or nothing has
+  been seen at all yet this boot - Sync Clock refuses, on the reasoning
+  that a correction based on data this old isn't trustworthy enough to
+  act on (e.g. returning the day after a reboot with no other activity
+  in between). This also indirectly caps how large any single correction
+  can be: there's no separate clamp on `ca`'s value, but real drift
+  accumulates slowly, so 12 hours of it is still small.
+- **Already applied.** The Pico also remembers the `id` it used for its
+  last successful sync. `ca` only gets refreshed by the Lambda on a
+  write, same as `id` - so if nothing else has written to the document
+  since the last sync, attempting Sync Clock again would reapply the
+  exact same delta a second time, overcorrecting. Seeing the same `id`
+  again is rejected instead.
+
+A rejection doesn't end the 20-second window early - it keeps
+re-evaluating every tick, so an unrelated write landing mid-wait (e.g. a
+zone boost toggled elsewhere while this screen is still open) can still
+flip the result to a successful sync before time runs out. If it never
+does, the window simply ends showing "Not synced" with whichever reason
+was last decided - there's no separate generic timeout state, since by
+that point there's always a concrete reason already in hand.
 
 ## Processing model
 

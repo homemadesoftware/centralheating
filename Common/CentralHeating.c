@@ -12,6 +12,8 @@
 #include "../Common/HeatingStatus.h"
 #include "../Common/HomeScreen.h"
 #include "../Common/DiagnosticScreen.h"
+#include "../Common/SyncClockScreen.h"
+#include "../Common/ClockSyncGuard.h"
 
 #define COMPILED_AT "20261226"
 
@@ -45,6 +47,21 @@
 #define SCREEN_SETTIME      3
 #define SCREEN_OUTPUTTEST   4
 #define SCREEN_DIAGNOSTICS  5
+#define SCREEN_SYNCCLOCK    6
+
+// How long "Sync Clock" waits for the next UDP exchange with the hub before
+// giving up - see QUACK.md's "Clock sync" section. STATUSREPORTCOOKIE's own
+// send/receive cycle runs roughly once a second, so this comfortably covers
+// a few retries without feeling like it hangs.
+#define CLOCKSYNC_TIMEOUT_SECONDS 20
+
+// How old the data behind "ca" may be before Sync Clock refuses to apply
+// it - see QUACK.md's "Clock sync" section. Judged against uptime, not the
+// RTC, since that's the clock this feature exists to fix. This is also
+// what bounds the size of any single correction: real drift accumulates
+// slowly, so 12 hours of it is still small - there's no separate cap on
+// the delta's magnitude.
+#define CLOCKSYNC_MAX_DATA_AGE_SECONDS (12UL * 60UL * 60UL)
 
 
 // The boiler stops the pump 5 minutes after the boiler stops.
@@ -87,6 +104,27 @@ unsigned char lastAppliedDesiredState[DESIRED_STATE_SIZE];
 // not the duration value itself.
 unsigned char zoneBoostActive[DESIRED_STATE_ZONE_COUNT];
 
+// "Sync Clock" menu state - see QUACK.md's "Clock sync" section. Armed by
+// MENUID_SYNCCLOCK's MENU_SUBMENUENTER, resolved (synced or rejected) by
+// ReportStatusAndProcessDesiredState/the SCREENACTIVITY tick below, and
+// reset back to CLOCKSYNC_IDLE by MENUID_SYNCCLOCK's MENU_SUBMENUEXIT
+// ("Return") - which also cancels a still-pending wait, since leaving the
+// screen is the only cancel gesture this has.
+unsigned char clockSyncState;
+int clockSyncSecondsRemaining;
+long clockSyncAppliedDeltaSeconds;
+DateTimeStruct clockSyncBefore;
+DateTimeStruct clockSyncAfter;
+
+// DecideClockSyncAction's inputs/output - see ClockSyncGuard.h. Updated
+// whenever the desired-state id actually changes (regardless of whether
+// Sync Clock is even in use), so the age check reflects "how long since
+// the hub last wrote anything", not just "since the menu was opened".
+unsigned long lastDesiredStateIdChangedAtUptimeSeconds;
+unsigned char hasSeenAnyDesiredState;
+unsigned char lastSyncedDesiredStateId[DESIRED_STATE_ID_SIZE];
+unsigned char clockSyncRejectReason;
+
 
 // Helpers
 void DisplayMenuOnHardware();
@@ -124,6 +162,9 @@ void STDCALL UserProgram()
     flashDateTime = 0;
     lastInputState = 0;
     lastOutputState = 0;
+    clockSyncState = CLOCKSYNC_IDLE;
+    hasSeenAnyDesiredState = 0;
+    lastSyncedDesiredStateId[0] = 0;
 
     // Reset the hot water timing
     provideHotwaterUntil.day = 0;
@@ -259,6 +300,22 @@ void STDCALL Callback(int cookie)
        	   break;
 
        case SCREENACTIVITY :
+           if (clockSyncState == CLOCKSYNC_WAITING)
+           {
+               if (clockSyncSecondsRemaining > 0)
+               {
+                   --clockSyncSecondsRemaining;
+               }
+               else
+               {
+                   // clockSyncRejectReason already holds whatever
+                   // DecideClockSyncAction last decided, from this same
+                   // tick cycle in ReportStatusAndProcessDesiredState - no
+                   // separate "no response at all" case, since that's
+                   // already covered by hasSeenAnyDesiredState.
+                   clockSyncState = CLOCKSYNC_REJECTED;
+               }
+           }
            RefreshScreen();
            break;
 
@@ -357,6 +414,20 @@ void ClearContentRows()
 void RefreshScreen()
 {
     HeatingStatus status;
+
+    if (currentScreen == SCREEN_SYNCCLOCK)
+    {
+        SyncClockStatus syncStatus;
+        syncStatus.state = clockSyncState;
+        syncStatus.secondsRemaining = clockSyncSecondsRemaining;
+        syncStatus.appliedDeltaSeconds = clockSyncAppliedDeltaSeconds;
+        syncStatus.before = clockSyncBefore;
+        syncStatus.after = clockSyncAfter;
+        syncStatus.rejectReason = clockSyncRejectReason;
+        SyncClockScreen_Render(screenBuffer, &syncStatus);
+        pWriteDisplayBuffer(screenBuffer);
+        return;
+    }
 
     if (currentScreen != SCREEN_HOME && currentScreen != SCREEN_DIAGNOSTICS)
     {
@@ -800,7 +871,48 @@ void HandleMenuCommand(int menuItem, int eventType)
                 RefreshScreen();
             }
             break;
-               
+
+        case MENUID_SYNCCLOCK :
+            if (eventType == MENU_SUBMENUENTER)
+            {
+                currentScreen = SCREEN_SYNCCLOCK;
+                SyncClockScreen_Reset();
+                clockSyncState = CLOCKSYNC_WAITING;
+                clockSyncSecondsRemaining = CLOCKSYNC_TIMEOUT_SECONDS;
+                // In case the 20s countdown somehow reaches zero before
+                // ReportStatusAndProcessDesiredState has run even once -
+                // vanishingly unlikely (both tick every ~1s), but this
+                // keeps the displayed reason sensible either way.
+                clockSyncRejectReason = CLOCKSYNC_REJECT_TOOOLD;
+                RefreshScreen();
+            }
+            else if (eventType == MENU_SUBMENUEXIT)
+            {
+                // Leaving the screen cancels a still-pending wait - the
+                // only cancel gesture this has (see QUACK.md's "Clock
+                // sync" section). A no-op if it already resolved.
+                clockSyncState = CLOCKSYNC_IDLE;
+                currentScreen = SCREEN_HOME;
+                RefreshScreen();
+            }
+            break;
+
+        case MENUID_SYNCCLOCK_PAGEUP :
+            if (eventType == MENU_COMMAND)
+            {
+                SyncClockScreen_PageUp();
+                RefreshScreen();
+            }
+            break;
+
+        case MENUID_SYNCCLOCK_PAGEDOWN :
+            if (eventType == MENU_COMMAND)
+            {
+                SyncClockScreen_PageDown();
+                RefreshScreen();
+            }
+            break;
+
         case MENUID_TEST_BOILER :
             if (eventType == MENU_COMMAND)
             {
@@ -1109,14 +1221,70 @@ void ReportStatusAndProcessDesiredState()
     unsigned char parsedDesiredState[DESIRED_STATE_SIZE];
     long parsedZoneBoostDurationsMs[DESIRED_STATE_ZONE_COUNT];
     long parsedHotWaterDurationMs;
-    if (ParseDesiredStateBlock(
+    long parsedClockAdjustSeconds;
+    unsigned char isNewDesiredState = ParseDesiredStateBlock(
         networkBuffer, bootId, lastDesiredStateId,
         parsedDesiredStateId,
         DESIRED_STATE_ID_SIZE,
         parsedDesiredState,
         DESIRED_STATE_SIZE,
         parsedZoneBoostDurationsMs,
-        &parsedHotWaterDurationMs))
+        &parsedHotWaterDurationMs,
+        &parsedClockAdjustSeconds);
+
+    // Tracks "how long since the hub last actually wrote anything", for
+    // DecideClockSyncAction's staleness check below - kept separate from
+    // the isNewDesiredState block further down (which is about applying
+    // hot water/zone boosts) since this needs to run before the Sync Clock
+    // check that follows, regardless of whether anything in that block
+    // applies this time round.
+    if (isNewDesiredState)
+    {
+        lastDesiredStateIdChangedAtUptimeSeconds = uptimeSeconds;
+        hasSeenAnyDesiredState = 1;
+    }
+
+    // "Sync Clock" - see QUACK.md's "Clock sync" section. Evaluated on
+    // every tick while waiting, against whatever the most recent exchange
+    // parsed - there's no separate "has a packet actually arrived since
+    // arming" gate, since that turned out to be unreliable (packets arrive
+    // roughly once a second continuously regardless of content, so "has it
+    // gone down since arming" was really just comparing two numbers that
+    // are almost always both ~0) and also unnecessary: hasSeenAnyDesiredState
+    // already covers "nothing's ever come through at all", and the id/age
+    // checks already cover staleness, without needing a fresh-packet signal
+    // on top. A rejection doesn't end the wait immediately - it keeps
+    // retrying, so an unrelated write landing mid-wait (e.g. a zone boost
+    // toggled elsewhere while this screen is open) can still flip the
+    // result to PROCEED before the 20s is up. If it never does, the
+    // SCREENACTIVITY tick below shows whatever reason was last recorded
+    // here once the countdown runs out.
+    if (clockSyncState == CLOCKSYNC_WAITING)
+    {
+        unsigned char decision = DecideClockSyncAction(
+            uptimeSeconds,
+            lastDesiredStateIdChangedAtUptimeSeconds,
+            hasSeenAnyDesiredState,
+            CLOCKSYNC_MAX_DATA_AGE_SECONDS,
+            parsedDesiredStateId,
+            lastSyncedDesiredStateId);
+
+        if (decision == CLOCKSYNC_PROCEED)
+        {
+            clockSyncBefore = currentDateTime;
+            AddSecondsToDateTime(&currentDateTime, (int)parsedClockAdjustSeconds, &clockSyncAfter);
+            pSetRtc(&clockSyncAfter);
+            clockSyncAppliedDeltaSeconds = parsedClockAdjustSeconds;
+            strcpy(lastSyncedDesiredStateId, parsedDesiredStateId);
+            clockSyncState = CLOCKSYNC_SYNCED;
+        }
+        else
+        {
+            clockSyncRejectReason = decision;
+        }
+    }
+
+    if (isNewDesiredState)
     {
         // "none" is the hub not overriding anything - local state (physical
         // button, existing boost timer) is left exactly as it is. Only act

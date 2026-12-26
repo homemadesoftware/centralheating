@@ -1,7 +1,7 @@
 namespace CentralHeatingOnCloud.Lambda;
 
 // In-memory model of the single desired-state S3 object (QUACK.md's inbound
-// block: bi, hw, z1..z5, id, then -o- and backend-only bookkeeping). One
+// block: bi, hw, z1..z5, ca, id, then -o- and backend-only bookkeeping). One
 // shared desired-state-id versions the whole document as one atomic
 // snapshot rather than one id per field - simplest for the Pico, which just
 // compares a single id and applies the whole thing.
@@ -22,6 +22,7 @@ public sealed class DesiredStateDocument
     private const string HotWaterDurationKey = "hwd";
     private const string DesiredStateIdKey = "id";
     private const string ZoneBoostKeyPrefix = "z";
+    private const string ClockAdjustKey = "ca";
 
     // Everything from this line onward never reaches the Pico (see above),
     // so there's no byte budget to respect past this point - keys and
@@ -56,6 +57,18 @@ public sealed class DesiredStateDocument
     // comparing a UTC epoch-ms minted here against the Pico's own RTC,
     // which is set by hand with no NTP/timezone guarantee. 0 = not boosted.
     public long[] ZoneBoostDurationMs { get; } = new long[ZoneCount];
+
+    // How many seconds the Pico's own clock is currently believed to be off
+    // by - recomputed by Routes.UpdateDesiredStateAsync on every write, for
+    // whatever reason that write happened (a zone boost, a hot-water
+    // override - there's no dedicated write just for this). Unlike every
+    // other field above, the Pico never applies this automatically: see
+    // QUACK.md's "Clock sync" section for why. Persisted across writes
+    // (unlike ObservedDesiredStateId) precisely so it's still a good
+    // correction even if the Pico's own "Sync Clock" menu action is pressed
+    // a while after the last write that happened to refresh it - drift
+    // accumulates over weeks, not seconds.
+    public long ClockAdjustSeconds { get; set; }
 
     // Backend-only bookkeeping (the Pico never sees these at all - see
     // BookkeepingSeparator above) - when each override was actually
@@ -110,6 +123,10 @@ public sealed class DesiredStateDocument
             else if (key == DesiredStateIdKey)
             {
                 doc.ObservedDesiredStateId = value;
+            }
+            else if (key == ClockAdjustKey && long.TryParse(value, out var clockAdjustSeconds))
+            {
+                doc.ClockAdjustSeconds = clockAdjustSeconds;
             }
             else if (key == DesiredStateRequestedAtKey)
             {
@@ -206,6 +223,7 @@ public sealed class DesiredStateDocument
             text.Append(ZoneBoostKeyPrefix).Append(i + 1).Append(' ').Append(ZoneBoostDurationMs[i]).Append('\n');
         }
 
+        text.Append(ClockAdjustKey).Append(' ').Append(ClockAdjustSeconds).Append('\n');
         text.Append(DesiredStateIdKey).Append(' ').Append(desiredStateId).Append('\n');
 
         text.Append(BookkeepingSeparator).Append('\n');

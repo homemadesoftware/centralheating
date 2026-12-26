@@ -40,6 +40,11 @@ void BuildCentralHeatingMenuDefinitions()
         AddMenuDefinition("Return", MENUID_BOOST, MENU_END_SENTINEL);
 
     AddMenuDefinition("Set Clock", 0, MENUID_SETRTC);
+        AddMenuDefinition("Sync Clock",          MENUID_SETRTC, MENUID_SYNCCLOCK);
+            AddMenuDefinition("Page Up",             MENUID_SYNCCLOCK, MENUID_SYNCCLOCK_PAGEUP);
+            AddMenuDefinition("Page Down",           MENUID_SYNCCLOCK, MENUID_SYNCCLOCK_PAGEDOWN);
+            AddMenuDefinition("Return",              MENUID_SYNCCLOCK, MENU_END_SENTINEL);
+
         AddMenuDefinition("Set Date",            MENUID_SETRTC, MENUID_SETDATE);
             AddMenuDefinition("Day+",                MENUID_SETDATE, MENUID_ADDDAY);
             AddMenuDefinition("Day-",                MENUID_SETDATE, MENUID_SUBDAY);

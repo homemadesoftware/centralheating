@@ -44,6 +44,9 @@
             this.rtcGroup = new System.Windows.Forms.GroupBox();
             this.label2 = new System.Windows.Forms.Label();
             this.txtRtcInternal = new System.Windows.Forms.TextBox();
+            this.label3 = new System.Windows.Forms.Label();
+            this.txtClockDrift = new System.Windows.Forms.TextBox();
+            this.btnApplyDrift = new System.Windows.Forms.Button();
             this.tmrRtc = new System.Windows.Forms.Timer(this.components);
             this.tmrInterruptCountDisplay = new System.Windows.Forms.Timer(this.components);
             this.inputsGroup = new System.Windows.Forms.GroupBox();
@@ -243,33 +246,67 @@
             this.txtInterruptCount.TabIndex = 0;
             // 
             // rtcGroup
-            // 
+            //
             this.rtcGroup.Controls.Add(this.label2);
             this.rtcGroup.Controls.Add(this.txtRtcInternal);
+            this.rtcGroup.Controls.Add(this.label3);
+            this.rtcGroup.Controls.Add(this.txtClockDrift);
+            this.rtcGroup.Controls.Add(this.btnApplyDrift);
             this.rtcGroup.Location = new System.Drawing.Point(12, 318);
             this.rtcGroup.Name = "rtcGroup";
-            this.rtcGroup.Size = new System.Drawing.Size(200, 60);
+            this.rtcGroup.Size = new System.Drawing.Size(370, 60);
             this.rtcGroup.TabIndex = 3;
             this.rtcGroup.TabStop = false;
             this.rtcGroup.Text = "RTC";
-            // 
+            //
             // label2
-            // 
+            //
             this.label2.AutoSize = true;
             this.label2.Location = new System.Drawing.Point(7, 25);
             this.label2.Name = "label2";
             this.label2.Size = new System.Drawing.Size(30, 13);
             this.label2.TabIndex = 1;
             this.label2.Text = "Time";
-            // 
+            //
             // txtRtcInternal
-            // 
+            //
             this.txtRtcInternal.Location = new System.Drawing.Point(48, 22);
             this.txtRtcInternal.Name = "txtRtcInternal";
             this.txtRtcInternal.ReadOnly = true;
             this.txtRtcInternal.Size = new System.Drawing.Size(132, 20);
             this.txtRtcInternal.TabIndex = 0;
-            // 
+            //
+            // label3
+            //
+            // Lets the Pico's simulated RTC start (or be nudged) off from
+            // real time, for testing the "Sync Clock" menu item - see
+            // QUACK.md's "Clock sync" section. Positive = pretend the Pico
+            // is behind, same sign convention as "ca" on the wire.
+            this.label3.AutoSize = true;
+            this.label3.Location = new System.Drawing.Point(190, 25);
+            this.label3.Name = "label3";
+            this.label3.Size = new System.Drawing.Size(51, 13);
+            this.label3.TabIndex = 2;
+            this.label3.Text = "Drift (s)";
+            //
+            // txtClockDrift
+            //
+            this.txtClockDrift.Location = new System.Drawing.Point(245, 22);
+            this.txtClockDrift.Name = "txtClockDrift";
+            this.txtClockDrift.Size = new System.Drawing.Size(50, 20);
+            this.txtClockDrift.TabIndex = 4;
+            this.txtClockDrift.Text = "0";
+            //
+            // btnApplyDrift
+            //
+            this.btnApplyDrift.Location = new System.Drawing.Point(301, 20);
+            this.btnApplyDrift.Name = "btnApplyDrift";
+            this.btnApplyDrift.Size = new System.Drawing.Size(55, 23);
+            this.btnApplyDrift.TabIndex = 5;
+            this.btnApplyDrift.Text = "Apply";
+            this.btnApplyDrift.UseVisualStyleBackColor = true;
+            this.btnApplyDrift.Click += new System.EventHandler(this.btnApplyDrift_Click);
+            //
             // tmrRtc
             // 
             this.tmrRtc.Enabled = true;
@@ -817,6 +854,9 @@
         private System.Windows.Forms.GroupBox rtcGroup;
         private System.Windows.Forms.Label label2;
         private System.Windows.Forms.TextBox txtRtcInternal;
+        private System.Windows.Forms.Label label3;
+        private System.Windows.Forms.TextBox txtClockDrift;
+        private System.Windows.Forms.Button btnApplyDrift;
         private System.Windows.Forms.Timer tmrRtc;
         private System.Windows.Forms.Timer tmrInterruptCountDisplay;
         private System.Windows.Forms.GroupBox inputsGroup;

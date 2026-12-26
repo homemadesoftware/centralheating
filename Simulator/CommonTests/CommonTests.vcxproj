@@ -85,12 +85,14 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="..\..\Common\ClockSyncGuard.c" />
     <ClCompile Include="..\..\Common\DateTime.c" />
     <ClCompile Include="..\..\Common\DesiredStateParser.c" />
     <ClCompile Include="..\..\Common\MyLittleParser.c" />
     <ClCompile Include="main.c" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="..\..\Common\ClockSyncGuard.h" />
     <ClInclude Include="..\..\Common\DateTime.h" />
     <ClInclude Include="..\..\Common\DesiredStateParser.h" />
     <ClInclude Include="..\..\Common\HardwareAbstraction.h" />

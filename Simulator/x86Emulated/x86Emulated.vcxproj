@@ -98,6 +98,8 @@
     <ClCompile Include="..\..\Common\StringUtils.c" />
     <ClCompile Include="..\..\Common\HomeScreen.c" />
     <ClCompile Include="..\..\Common\DiagnosticScreen.c" />
+    <ClCompile Include="..\..\Common\SyncClockScreen.c" />
+    <ClCompile Include="..\..\Common\ClockSyncGuard.c" />
     <ClCompile Include="CrashDump.c" />
     <ClCompile Include="EmulatorEntryPoint.c" />
   </ItemGroup>
@@ -114,6 +116,8 @@
     <ClInclude Include="..\..\Common\HeatingStatus.h" />
     <ClInclude Include="..\..\Common\HomeScreen.h" />
     <ClInclude Include="..\..\Common\DiagnosticScreen.h" />
+    <ClInclude Include="..\..\Common\SyncClockScreen.h" />
+    <ClInclude Include="..\..\Common\ClockSyncGuard.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

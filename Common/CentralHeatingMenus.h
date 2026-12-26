@@ -61,5 +61,12 @@
 #define MENUID_BOOST_STUDY30        79
 #define MENUID_BOOST_STUDYCANCEL    80
 
+// See QUACK.md's "Clock sync" section - first child of Set Clock (most
+// likely one to be used), not grouped with MENUID_SETRTC's 10-17 range
+// since there wasn't a contiguous gap big enough for three more ids there.
+#define MENUID_SYNCCLOCK        90
+#define MENUID_SYNCCLOCK_PAGEUP   91
+#define MENUID_SYNCCLOCK_PAGEDOWN 92
+
 
 void BuildCentralHeatingMenuDefinitions();

@@ -1,3 +1,4 @@
 <Solution>
   <Project Path="CentralHeatingOnCloud.Lambda/CentralHeatingOnCloud.Lambda.csproj" />
+  <Project Path="CentralHeatingOnCloud.Lambda.Tests/CentralHeatingOnCloud.Lambda.Tests.csproj" />
 </Solution>
