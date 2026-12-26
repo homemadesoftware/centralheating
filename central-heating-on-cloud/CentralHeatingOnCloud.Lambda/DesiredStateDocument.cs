@@ -35,6 +35,13 @@ public sealed class DesiredStateDocument
     public string BootId { get; set; } = "";
     public string HotWater { get; set; } = "none"; // none|on|off
 
+    // The desired-state-id this document was actually read with, for
+    // diagnostics display only (see Routes.MapLatestStatus) - Serialize
+    // below always takes the id it writes as an explicit parameter instead
+    // of reading this back, so a stale/display-only value here can never
+    // leak into a write.
+    public string? ObservedDesiredStateId { get; private set; }
+
     // Milliseconds to boost hot water for when HotWater is "on" - same
     // duration-not-timestamp reasoning as ZoneBoostDurationMs below. 0 means
     // "not client-supplied"; the Pico itself falls back to a fixed 30-minute
@@ -66,8 +73,9 @@ public sealed class DesiredStateDocument
 
     // Mirrors QUACK.md's own encoding rules: one "key value" per line, key
     // is the first whitespace-delimited token. id (desired-state-id) is
-    // deliberately not read back - a fresh one is minted on every write,
-    // never carried forward from the object being read. Line order doesn't
+    // captured into ObservedDesiredStateId for display only - a fresh one
+    // is always minted on every write (see Serialize), never carried
+    // forward from the object being read. Line order doesn't
     // matter to this parser - BookkeepingSeparator is only meaningful to
     // udp-lambda-bridge, which truncates there before the Pico ever sees
     // it; here it's just a line that matches no known key and is ignored.
@@ -98,6 +106,10 @@ public sealed class DesiredStateDocument
             else if (key == HotWaterDurationKey && long.TryParse(value, out var hotWaterDurationMs))
             {
                 doc.HotWaterDurationMs = hotWaterDurationMs;
+            }
+            else if (key == DesiredStateIdKey)
+            {
+                doc.ObservedDesiredStateId = value;
             }
             else if (key == DesiredStateRequestedAtKey)
             {
