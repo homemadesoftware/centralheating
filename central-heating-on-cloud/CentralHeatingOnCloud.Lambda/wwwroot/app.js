@@ -33,15 +33,18 @@ const CARDS = [
 ];
 
 // Upper bound (exclusive) for each band, checked in order.
+// The headline number itself is always the same swamp green (see
+// #temperature in index.html) - this ladder is what actually carries the
+// "is this hot or cold" signal now, as a lit box next to it.
 const TEMPERATURE_BANDS = [
-  { below: 30, className: "temp-cold" },
-  { below: 40, className: "temp-lukewarm" },
-  { below: 50, className: "temp-warm" },
-  { below: Infinity, className: "temp-hot" },
+  { below: 30, band: "cold" },
+  { below: 40, band: "lukewarm" },
+  { below: 50, band: "warm" },
+  { below: Infinity, band: "hot" },
 ];
 
-function temperatureClass(value) {
-  return TEMPERATURE_BANDS.find((band) => value < band.below).className;
+function temperatureBand(value) {
+  return TEMPERATURE_BANDS.find((band) => value < band.below).band;
 }
 
 const elKeySetup = document.getElementById("key-setup");
@@ -50,6 +53,7 @@ const elKeySave = document.getElementById("key-save");
 const elKeyError = document.getElementById("key-error");
 const elDashboard = document.getElementById("dashboard");
 const elTemperature = document.getElementById("temperature");
+const elTempLadderBoxes = document.querySelectorAll("#temp-ladder .ladder-box");
 const elSubtitle = document.getElementById("subtitle");
 const elCards = document.getElementById("cards");
 const elError = document.getElementById("error");
@@ -243,10 +247,15 @@ function renderCards() {
   elCards.replaceChildren(...rows);
 }
 
+function setTempLadder(band) {
+  elTempLadderBoxes.forEach((box) => box.classList.toggle("lit", box.dataset.band === band));
+}
+
 function render() {
   if (!latestStatus) {
     elTemperature.textContent = "…";
     elSubtitle.textContent = "";
+    setTempLadder(null);
     return;
   }
 
@@ -260,10 +269,10 @@ function render() {
     unit.className = "unit";
     unit.textContent = "°C";
     elTemperature.appendChild(unit);
-    elTemperature.className = temperatureClass(temperatureValue);
+    setTempLadder(temperatureBand(temperatureValue));
   } else {
     elTemperature.textContent = "—";
-    elTemperature.className = "";
+    setTempLadder(null);
   }
 
   elSubtitle.textContent = latestStatus.received_at
