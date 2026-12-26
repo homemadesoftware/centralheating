@@ -254,7 +254,7 @@
             this.rtcGroup.Controls.Add(this.btnApplyDrift);
             this.rtcGroup.Location = new System.Drawing.Point(12, 318);
             this.rtcGroup.Name = "rtcGroup";
-            this.rtcGroup.Size = new System.Drawing.Size(200, 95);
+            this.rtcGroup.Size = new System.Drawing.Size(370, 60);
             this.rtcGroup.TabIndex = 3;
             this.rtcGroup.TabStop = false;
             this.rtcGroup.Text = "RTC";
@@ -283,7 +283,7 @@
             // QUACK.md's "Clock sync" section. Positive = pretend the Pico
             // is behind, same sign convention as "ca" on the wire.
             this.label3.AutoSize = true;
-            this.label3.Location = new System.Drawing.Point(7, 52);
+            this.label3.Location = new System.Drawing.Point(190, 25);
             this.label3.Name = "label3";
             this.label3.Size = new System.Drawing.Size(51, 13);
             this.label3.TabIndex = 2;
@@ -291,17 +291,17 @@
             //
             // txtClockDrift
             //
-            this.txtClockDrift.Location = new System.Drawing.Point(62, 49);
+            this.txtClockDrift.Location = new System.Drawing.Point(245, 22);
             this.txtClockDrift.Name = "txtClockDrift";
-            this.txtClockDrift.Size = new System.Drawing.Size(60, 20);
+            this.txtClockDrift.Size = new System.Drawing.Size(50, 20);
             this.txtClockDrift.TabIndex = 4;
             this.txtClockDrift.Text = "0";
             //
             // btnApplyDrift
             //
-            this.btnApplyDrift.Location = new System.Drawing.Point(128, 47);
+            this.btnApplyDrift.Location = new System.Drawing.Point(301, 20);
             this.btnApplyDrift.Name = "btnApplyDrift";
-            this.btnApplyDrift.Size = new System.Drawing.Size(52, 23);
+            this.btnApplyDrift.Size = new System.Drawing.Size(55, 23);
             this.btnApplyDrift.TabIndex = 5;
             this.btnApplyDrift.Text = "Apply";
             this.btnApplyDrift.UseVisualStyleBackColor = true;
