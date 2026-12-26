@@ -35,7 +35,7 @@ jobs:
 
       - name: Run Lambda unit tests
         working-directory: central-heating-on-cloud/CentralHeatingOnCloud.Lambda.Tests
-        run: dotnet run
+        run: dotnet test
 
       # --provenance=false --sbom=false: recent Docker/Buildx versions
       # default to attaching provenance/SBOM attestations, which turns the
