@@ -121,21 +121,32 @@ function formatRemaining(ms) {
   return `${minutes}m left`;
 }
 
-// Plain text, deliberately - what the Pico last reported (version/boot-id/
-// fulfilled-state-id) plus what's actually sitting in the desired-state S3
-// object right now (see Routes.MapLatestStatus's "desired-state" field) -
-// two different sources of truth, so they're shown as two separate blocks
-// rather than merged into one. A mismatch between fulfilled-state-id and
-// the bucket's own id means the Pico hasn't caught up to the latest
-// request yet.
+// Plain text, deliberately - the Pico's own version/boot-id/
+// fulfilled-state-id, its raw zone/actuator status (z1..z5, o1..o6, hw,
+// boiler - exactly what the old green grid showed), and what's actually
+// sitting in the desired-state S3 object right now (see
+// Routes.MapLatestStatus's "desired-state" field). The last of these is a
+// genuinely different source of truth from the rest - shown as its own
+// block rather than merged in - since a mismatch between
+// fulfilled-state-id and the bucket's own id means the Pico hasn't caught
+// up to the latest request yet.
 function renderDiagnostics() {
   const desiredState = latestStatus["desired-state"] || {};
+
+  const status = (key) => latestStatus[key] ?? "—";
 
   const lines = [
     `version: ${latestStatus.version ?? "—"}`,
     `boot-id: ${latestStatus["boot-id"] ?? "—"}`,
     `fulfilled-state-id: ${latestStatus["fulfilled-state-id"] ?? "—"}`,
     `uptime: ${latestStatus.uptime ? `${Math.round(latestStatus.uptime / 60)}m` : "—"}`,
+    "",
+    "zones (thermostat input):",
+    `  z1: ${status("z1")}  z2: ${status("z2")}  z3: ${status("z3")}  z4: ${status("z4")}  z5: ${status("z5")}`,
+    "",
+    "actuators (output):",
+    `  o1: ${status("o1")}  o2: ${status("o2")}  o3: ${status("o3")}  o4: ${status("o4")}  o5: ${status("o5")}  o6: ${status("o6")}`,
+    `  hw: ${status("hw")}  boiler: ${status("boiler")}`,
     "",
     "bucket (desired state):",
     `  id: ${desiredState.id ?? "—"}`,
