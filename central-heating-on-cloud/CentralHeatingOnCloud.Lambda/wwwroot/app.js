@@ -11,8 +11,6 @@
 
 const API_KEY_STORAGE_KEY = "centralheating.apiKey";
 const POLL_INTERVAL_MS = 15000;
-const ZONE_KEYS = ["z1", "z2", "z3", "z4", "z5"];
-const ACTUATOR_KEYS = ["o1", "o2", "o3", "o4", "o5", "o6", "hw", "boiler"];
 
 // How long an optimistic "Sending…" pill stays up after a click, in case a
 // request is slow or drops - the real state (read off latestStatus below)
@@ -57,8 +55,6 @@ const elCards = document.getElementById("cards");
 const elError = document.getElementById("error");
 const elToggleDiagnostics = document.getElementById("toggle-diagnostics");
 const elDiagnostics = document.getElementById("diagnostics");
-const elScreenZones = document.getElementById("screen-zones");
-const elScreenActuators = document.getElementById("screen-actuators");
 const elDiagnosticsMeta = document.getElementById("diagnostics-meta");
 const elChangeKey = document.getElementById("change-key");
 
@@ -125,35 +121,30 @@ function formatRemaining(ms) {
   return `${minutes}m left`;
 }
 
-function renderCell(key) {
-  const on = latestStatus[key] === "on";
-  const span = document.createElement("span");
-  span.className = "cell" + (on ? " on" : "");
-  span.textContent = key.toUpperCase();
-  return span;
-}
-
+// Plain text, deliberately - what the Pico last reported (version/boot-id/
+// fulfilled-state-id) plus what's actually sitting in the desired-state S3
+// object right now (see Routes.MapLatestStatus's "desired-state" field) -
+// two different sources of truth, so they're shown as two separate blocks
+// rather than merged into one. A mismatch between fulfilled-state-id and
+// the bucket's own id means the Pico hasn't caught up to the latest
+// request yet.
 function renderDiagnostics() {
-  elScreenZones.replaceChildren(...ZONE_KEYS.map(renderCell));
-  elScreenActuators.replaceChildren(...ACTUATOR_KEYS.map(renderCell));
+  const desiredState = latestStatus["desired-state"] || {};
 
   const lines = [
+    `version: ${latestStatus.version ?? "—"}`,
     `boot-id: ${latestStatus["boot-id"] ?? "—"}`,
     `fulfilled-state-id: ${latestStatus["fulfilled-state-id"] ?? "—"}`,
-    `version: ${latestStatus.version ?? "—"}`,
     `uptime: ${latestStatus.uptime ? `${Math.round(latestStatus.uptime / 60)}m` : "—"}`,
-    ...CARDS.map((card) => {
-      const ms = parseFloat(card.kind === "hotwater" ? latestStatus.hwb : latestStatus[`zb${card.zoneNumber}`]);
-      return `${card.id} remaining: ${Number.isFinite(ms) ? `${ms}ms` : "—"}`;
-    }),
+    "",
+    "bucket (desired state):",
+    `  id: ${desiredState.id ?? "—"}`,
+    `  boot-id: ${desiredState.boot_id ?? "—"}`,
+    `  hw: ${desiredState.hw ?? "—"} (hwd ${desiredState.hwd ?? 0}ms)`,
+    `  z1: ${desiredState.z1 ?? 0}ms  z2: ${desiredState.z2 ?? 0}ms  z3: ${desiredState.z3 ?? 0}ms`,
+    `  z4: ${desiredState.z4 ?? 0}ms  z5: ${desiredState.z5 ?? 0}ms`,
   ];
-  elDiagnosticsMeta.replaceChildren(
-    ...lines.map((line) => {
-      const div = document.createElement("div");
-      div.textContent = line;
-      return div;
-    })
-  );
+  elDiagnosticsMeta.textContent = lines.join("\n");
 }
 
 // A card's truth is read straight off the heartbeat: "on" from hotwater/o*
