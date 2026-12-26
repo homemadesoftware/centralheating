@@ -17,6 +17,14 @@
 // being absent entirely) means "no duration specified" - the caller decides
 // what default that falls back to, this just reports what was actually on
 // the wire.
+//
+// parsedClockAdjustSeconds (wire key "ca") is how many seconds the Pico's
+// own clock is believed to be off by - see QUACK.md's "Clock sync" section.
+// Unlike every other out-param here, this is reported regardless of the
+// overall boot-id/id gating below (the return value) - "Sync Clock" is a
+// local, physical, one-off action, not something applied automatically on
+// every new block, so it reads whatever was most recently on the wire
+// rather than only when this function says there's something new to act on.
 bool ParseDesiredStateBlock(
 	const unsigned char* desiredStateBlock,
 	const unsigned char* myBootId,
@@ -26,6 +34,7 @@ bool ParseDesiredStateBlock(
 	unsigned char* parsedDesiredState,
 	int parsedDesiredStateMaxLength,
 	long* parsedZoneBoostDurationsMs,
-	long* parsedHotWaterDurationMs);
+	long* parsedHotWaterDurationMs,
+	long* parsedClockAdjustSeconds);
 
 #endif

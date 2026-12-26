@@ -158,6 +158,7 @@ static void TestParseDesiredStateBlock_HotWaterOnWithDuration(void)
     unsigned char parsedDesiredState[32];
     long parsedZoneBoostDurationsMs[DESIRED_STATE_ZONE_COUNT];
     long parsedHotWaterDurationMs;
+    long parsedClockAdjustSeconds;
 
     const unsigned char* block = (const unsigned char*)
         "bi boot-id-test\nhw on\nhwd 900000\nid 0000000000000002\n";
@@ -167,7 +168,8 @@ static void TestParseDesiredStateBlock_HotWaterOnWithDuration(void)
         parsedDesiredStateId, sizeof(parsedDesiredStateId),
         parsedDesiredState, sizeof(parsedDesiredState),
         parsedZoneBoostDurationsMs,
-        &parsedHotWaterDurationMs);
+        &parsedHotWaterDurationMs,
+        &parsedClockAdjustSeconds);
 
     Expect(applicable, "matching boot-id with a higher id is applicable");
     ExpectEqStr(parsedDesiredState, "on", "hw parsed as on");
@@ -180,6 +182,7 @@ static void TestParseDesiredStateBlock_HotWaterDurationAbsentDefaultsToZero(void
     unsigned char parsedDesiredState[32];
     long parsedZoneBoostDurationsMs[DESIRED_STATE_ZONE_COUNT];
     long parsedHotWaterDurationMs;
+    long parsedClockAdjustSeconds;
 
     const unsigned char* block = (const unsigned char*)
         "bi boot-id-test\nhw on\nid 0000000000000002\n";
@@ -189,7 +192,8 @@ static void TestParseDesiredStateBlock_HotWaterDurationAbsentDefaultsToZero(void
         parsedDesiredStateId, sizeof(parsedDesiredStateId),
         parsedDesiredState, sizeof(parsedDesiredState),
         parsedZoneBoostDurationsMs,
-        &parsedHotWaterDurationMs);
+        &parsedHotWaterDurationMs,
+        &parsedClockAdjustSeconds);
 
     ExpectEqLong(parsedHotWaterDurationMs, 0, "hwd defaults to 0 when the key is absent entirely");
 }
@@ -200,6 +204,7 @@ static void TestParseDesiredStateBlock_BootIdMismatchIsNotApplicable(void)
     unsigned char parsedDesiredState[32];
     long parsedZoneBoostDurationsMs[DESIRED_STATE_ZONE_COUNT];
     long parsedHotWaterDurationMs;
+    long parsedClockAdjustSeconds;
 
     const unsigned char* block = (const unsigned char*)
         "bi boot-id-from-before-reboot\nhw on\nid 0000000000000002\n";
@@ -209,7 +214,8 @@ static void TestParseDesiredStateBlock_BootIdMismatchIsNotApplicable(void)
         parsedDesiredStateId, sizeof(parsedDesiredStateId),
         parsedDesiredState, sizeof(parsedDesiredState),
         parsedZoneBoostDurationsMs,
-        &parsedHotWaterDurationMs);
+        &parsedHotWaterDurationMs,
+        &parsedClockAdjustSeconds);
 
     Expect(!applicable, "a block targeting a different boot-id is not applicable");
 }
@@ -220,6 +226,7 @@ static void TestParseDesiredStateBlock_StaleIdIsNotApplicable(void)
     unsigned char parsedDesiredState[32];
     long parsedZoneBoostDurationsMs[DESIRED_STATE_ZONE_COUNT];
     long parsedHotWaterDurationMs;
+    long parsedClockAdjustSeconds;
 
     const unsigned char* block = (const unsigned char*)
         "bi boot-id-test\nhw on\nid 0000000000000001\n";
@@ -229,7 +236,8 @@ static void TestParseDesiredStateBlock_StaleIdIsNotApplicable(void)
         parsedDesiredStateId, sizeof(parsedDesiredStateId),
         parsedDesiredState, sizeof(parsedDesiredState),
         parsedZoneBoostDurationsMs,
-        &parsedHotWaterDurationMs);
+        &parsedHotWaterDurationMs,
+        &parsedClockAdjustSeconds);
 
     Expect(!applicable, "an id not higher than the last applied one is not applicable");
 }
@@ -240,6 +248,7 @@ static void TestParseDesiredStateBlock_ZoneBoostDurations(void)
     unsigned char parsedDesiredState[32];
     long parsedZoneBoostDurationsMs[DESIRED_STATE_ZONE_COUNT];
     long parsedHotWaterDurationMs;
+    long parsedClockAdjustSeconds;
 
     const unsigned char* block = (const unsigned char*)
         "bi boot-id-test\nz1 900000\nz3 1800000\nid 0000000000000002\n";
@@ -249,12 +258,85 @@ static void TestParseDesiredStateBlock_ZoneBoostDurations(void)
         parsedDesiredStateId, sizeof(parsedDesiredStateId),
         parsedDesiredState, sizeof(parsedDesiredState),
         parsedZoneBoostDurationsMs,
-        &parsedHotWaterDurationMs);
+        &parsedHotWaterDurationMs,
+        &parsedClockAdjustSeconds);
 
     ExpectEqLong(parsedZoneBoostDurationsMs[0], 900000, "z1 parsed as 900000ms");
     ExpectEqLong(parsedZoneBoostDurationsMs[1], 0, "z2 defaults to 0 when absent");
     ExpectEqLong(parsedZoneBoostDurationsMs[2], 1800000, "z3 parsed as 1800000ms");
     ExpectEqLong(parsedZoneBoostDurationsMs[3], 0, "z4 defaults to 0 when absent");
+}
+
+static void TestParseDesiredStateBlock_ClockAdjustSeconds(void)
+{
+    unsigned char parsedDesiredStateId[64];
+    unsigned char parsedDesiredState[32];
+    long parsedZoneBoostDurationsMs[DESIRED_STATE_ZONE_COUNT];
+    long parsedHotWaterDurationMs;
+    long parsedClockAdjustSeconds;
+
+    const unsigned char* block = (const unsigned char*)
+        "bi boot-id-test\nca -42\nid 0000000000000002\n";
+
+    ParseDesiredStateBlock(
+        block, (const unsigned char*)"boot-id-test", (const unsigned char*)"0000000000000001",
+        parsedDesiredStateId, sizeof(parsedDesiredStateId),
+        parsedDesiredState, sizeof(parsedDesiredState),
+        parsedZoneBoostDurationsMs,
+        &parsedHotWaterDurationMs,
+        &parsedClockAdjustSeconds);
+
+    ExpectEqLong(parsedClockAdjustSeconds, -42, "ca parsed as a signed value (-42)");
+}
+
+// Mirrors QUACK.md's "Clock sync" section: ca is read regardless of
+// boot-id/id gating - a stale/mismatched block still carries a usable
+// clock-adjust reading, since drift doesn't depend on which boot measured
+// it, and the overall "applicable" bool is about hot water/zone boosts, not
+// this.
+static void TestParseDesiredStateBlock_ClockAdjustSecondsIgnoresBootIdGate(void)
+{
+    unsigned char parsedDesiredStateId[64];
+    unsigned char parsedDesiredState[32];
+    long parsedZoneBoostDurationsMs[DESIRED_STATE_ZONE_COUNT];
+    long parsedHotWaterDurationMs;
+    long parsedClockAdjustSeconds;
+
+    const unsigned char* block = (const unsigned char*)
+        "bi boot-id-from-before-reboot\nca 42\nid 0000000000000002\n";
+
+    bool applicable = ParseDesiredStateBlock(
+        block, (const unsigned char*)"boot-id-current", (const unsigned char*)"0000000000000001",
+        parsedDesiredStateId, sizeof(parsedDesiredStateId),
+        parsedDesiredState, sizeof(parsedDesiredState),
+        parsedZoneBoostDurationsMs,
+        &parsedHotWaterDurationMs,
+        &parsedClockAdjustSeconds);
+
+    Expect(!applicable, "a boot-id mismatch is still not applicable for hot water/zone boosts");
+    ExpectEqLong(parsedClockAdjustSeconds, 42, "ca is still parsed even when boot-id doesn't match");
+}
+
+static void TestParseDesiredStateBlock_ClockAdjustSecondsDefaultsToZero(void)
+{
+    unsigned char parsedDesiredStateId[64];
+    unsigned char parsedDesiredState[32];
+    long parsedZoneBoostDurationsMs[DESIRED_STATE_ZONE_COUNT];
+    long parsedHotWaterDurationMs;
+    long parsedClockAdjustSeconds;
+
+    const unsigned char* block = (const unsigned char*)
+        "bi boot-id-test\nhw on\nid 0000000000000002\n";
+
+    ParseDesiredStateBlock(
+        block, (const unsigned char*)"boot-id-test", (const unsigned char*)"0000000000000001",
+        parsedDesiredStateId, sizeof(parsedDesiredStateId),
+        parsedDesiredState, sizeof(parsedDesiredState),
+        parsedZoneBoostDurationsMs,
+        &parsedHotWaterDurationMs,
+        &parsedClockAdjustSeconds);
+
+    ExpectEqLong(parsedClockAdjustSeconds, 0, "ca defaults to 0 when the key is absent entirely");
 }
 
 int main(void)
@@ -268,6 +350,9 @@ int main(void)
     TestParseDesiredStateBlock_BootIdMismatchIsNotApplicable();
     TestParseDesiredStateBlock_StaleIdIsNotApplicable();
     TestParseDesiredStateBlock_ZoneBoostDurations();
+    TestParseDesiredStateBlock_ClockAdjustSeconds();
+    TestParseDesiredStateBlock_ClockAdjustSecondsIgnoresBootIdGate();
+    TestParseDesiredStateBlock_ClockAdjustSecondsDefaultsToZero();
 
     if (g_failureCount == 0)
     {

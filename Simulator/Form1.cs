@@ -287,6 +287,23 @@ namespace CentralHeatingEmulator
             txtRtcInternal.Text = dt.ToFileTime().ToString();
         }
 
+        // For testing "Sync Clock" (see QUACK.md's "Clock sync" section) -
+        // nudges the simulated RTC by an arbitrary number of seconds,
+        // positive or negative, without having to compute a FileTime value
+        // by hand. Same sign convention as "ca" on the wire: a positive
+        // drift here means "pretend the Pico is this far behind".
+        private void btnApplyDrift_Click(object sender, EventArgs e)
+        {
+            if (!int.TryParse(txtClockDrift.Text, out int driftSeconds))
+            {
+                return;
+            }
+
+            long rtcVal = long.Parse(txtRtcInternal.Text);
+            DateTime dt = DateTime.FromFileTime(rtcVal).AddSeconds(-driftSeconds);
+            txtRtcInternal.Text = dt.ToFileTime().ToString();
+        }
+
         private void GetRtc(ref DateTimeStruct dts)
         {
             long rtcVal = long.Parse(txtRtcInternal.Text);

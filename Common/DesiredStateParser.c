@@ -16,6 +16,7 @@ typedef struct tagDesiredStateBlockParsingState
 	unsigned char parsedBootId[MAX_BOOT_ID_LENGTH];
 	long* parsedZoneBoostDurationsMs;
 	long* parsedHotWaterDurationMs;
+	long* parsedClockAdjustSeconds;
 
 } DesiredStateBlockParsingState;
 
@@ -31,7 +32,8 @@ bool ParseDesiredStateBlock(
 	unsigned char* parsedDesiredState,
 	int parsedDesiredStateMaxLength,
 	long* parsedZoneBoostDurationsMs,
-	long* parsedHotWaterDurationMs)
+	long* parsedHotWaterDurationMs,
+	long* parsedClockAdjustSeconds)
 {
 	DesiredStateBlockParsingState blockParsingState;
 	blockParsingState.parsedDesiredStateId = parsedDesiredStateId;
@@ -40,12 +42,14 @@ bool ParseDesiredStateBlock(
 	blockParsingState.parsedDesiredStateMaxLength = parsedDesiredStateMaxLength;
 	blockParsingState.parsedZoneBoostDurationsMs = parsedZoneBoostDurationsMs;
 	blockParsingState.parsedHotWaterDurationMs = parsedHotWaterDurationMs;
+	blockParsingState.parsedClockAdjustSeconds = parsedClockAdjustSeconds;
 
 	// Initialise these in case we cannot parse anything.
 	blockParsingState.parsedDesiredState[0] = 0;
 	blockParsingState.parsedDesiredStateId[0] = 0;
 	blockParsingState.parsedBootId[0] = 0;
 	*blockParsingState.parsedHotWaterDurationMs = 0;
+	*blockParsingState.parsedClockAdjustSeconds = 0;
 	for (int i = 0; i < DESIRED_STATE_ZONE_COUNT; ++i)
 	{
 		blockParsingState.parsedZoneBoostDurationsMs[i] = 0;
@@ -91,6 +95,7 @@ void ParseLine(unsigned char* line, DesiredStateBlockParsingState* parsingState)
 	bool nextTokenIsStateId = false;
 	bool nextTokenIsBootId = false;
 	bool nextTokenIsHotWaterDuration = false;
+	bool nextTokenIsClockAdjust = false;
 	int nextTokenIsZoneBoostIndex = 0; // 1-based zone awaiting its value; 0 = none pending
 
 	while (Next(&s))
@@ -118,6 +123,10 @@ void ParseLine(unsigned char* line, DesiredStateBlockParsingState* parsingState)
 		else if (s.currentTokenLength == 2 && strncmp("bi", s.currentToken, 2) == 0)
 		{
 			nextTokenIsBootId = true;
+		}
+		else if (s.currentTokenLength == 2 && strncmp("ca", s.currentToken, 2) == 0)
+		{
+			nextTokenIsClockAdjust = true;
 		}
 		// "z" + a single digit, e.g. "z1" - a prefix match since the digit
 		// varies; the length check keeps it to one digit, which comfortably
@@ -158,6 +167,15 @@ void ParseLine(unsigned char* line, DesiredStateBlockParsingState* parsingState)
 			snprintf(valueBuffer, sizeof(valueBuffer), "%.*s", s.currentTokenLength, s.currentToken);
 			*parsingState->parsedHotWaterDurationMs = atol((char*)valueBuffer);
 			nextTokenIsHotWaterDuration = false;
+		}
+		else if (nextTokenIsClockAdjust)
+		{
+			// Signed - atol already handles a leading '-' correctly, same as
+			// every other numeric field here.
+			unsigned char valueBuffer[NUMERIC_VALUE_BUFFER_SIZE];
+			snprintf(valueBuffer, sizeof(valueBuffer), "%.*s", s.currentTokenLength, s.currentToken);
+			*parsingState->parsedClockAdjustSeconds = atol((char*)valueBuffer);
+			nextTokenIsClockAdjust = false;
 		}
 		else if (nextTokenIsZoneBoostIndex > 0)
 		{

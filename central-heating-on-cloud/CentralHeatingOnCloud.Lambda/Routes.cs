@@ -247,6 +247,8 @@ public static class Routes
             ?? throw new InvalidOperationException("DESIRED_STATE_BUCKET environment variable is required.");
         var key = Environment.GetEnvironmentVariable("DESIRED_STATE_KEY")
             ?? throw new InvalidOperationException("DESIRED_STATE_KEY environment variable is required.");
+        var tableName = Environment.GetEnvironmentVariable("STATUS_TABLE_NAME")
+            ?? throw new InvalidOperationException("STATUS_TABLE_NAME environment variable is required.");
 
         app.MapPost("/desired-state", async (SetDesiredStateRequest request) =>
         {
@@ -279,7 +281,7 @@ public static class Routes
                     durationMs = zoneDurationMinutes * 60_000L;
                 }
 
-                var desiredStateId = await UpdateDesiredStateAsync(bucket, key, doc =>
+                var desiredStateId = await UpdateDesiredStateAsync(bucket, key, tableName, doc =>
                 {
                     doc.BootId = request.BootId;
                     doc.ZoneBoostDurationMs[zone - 1] = durationMs;
@@ -307,7 +309,7 @@ public static class Routes
                     hotWaterDurationMs = hotWaterDurationMinutes * 60_000L;
                 }
 
-                var desiredStateId = await UpdateDesiredStateAsync(bucket, key, doc =>
+                var desiredStateId = await UpdateDesiredStateAsync(bucket, key, tableName, doc =>
                 {
                     doc.BootId = request.BootId;
                     doc.HotWater = desiredState;
@@ -333,8 +335,32 @@ public static class Routes
     // table needed: S3's native conditional-write support (If-Match) is a
     // real compare-and-swap against the object itself, and contention here
     // is close to zero (one household, at most a couple of phones).
-    private static async Task<string> UpdateDesiredStateAsync(string bucket, string key, Action<DesiredStateDocument> mutate)
+    //
+    // Also refreshes ClockAdjustSeconds on every write, whatever it's for -
+    // there's no dedicated "sync" write (see QUACK.md's "Clock sync"
+    // section), so this is the only place that value ever gets recomputed.
+    // Queried once, not once per retry attempt - a slightly-stale read of
+    // the latest heartbeat on a rare S3 conflict retry doesn't matter, the
+    // whole point of a delta (rather than an absolute time) is that it's
+    // still a good correction even when it's not perfectly fresh.
+    private static async Task<string> UpdateDesiredStateAsync(string bucket, string key, string statusTableName, Action<DesiredStateDocument> mutate)
     {
+        var latestStatus = await DynamoDb.QueryAsync(new QueryRequest
+        {
+            TableName = statusTableName,
+            KeyConditionExpression = "origin = :origin",
+            ExpressionAttributeValues = new Dictionary<string, AttributeValue>
+            {
+                [":origin"] = new AttributeValue { S = Origin },
+            },
+            ScanIndexForward = false,
+            Limit = 1,
+        });
+        var picoReportedTime = latestStatus.Items.Count > 0 && latestStatus.Items[0].TryGetValue("time", out var timeAttribute)
+            ? timeAttribute.S
+            : null;
+        var clockAdjustSeconds = ClockSync.ComputeAdjustSeconds(DateTimeOffset.UtcNow, picoReportedTime);
+
         for (var attempt = 1; attempt <= MaxDesiredStateWriteAttempts; attempt++)
         {
             DesiredStateDocument document;
@@ -358,6 +384,11 @@ public static class Routes
             // cleared out here rather than being carried forward into yet
             // another document that still says it's active.
             document.ExpireStaleEntries(DateTimeOffset.UtcNow);
+
+            if (clockAdjustSeconds is { } freshClockAdjustSeconds)
+            {
+                document.ClockAdjustSeconds = freshClockAdjustSeconds;
+            }
 
             mutate(document);
 

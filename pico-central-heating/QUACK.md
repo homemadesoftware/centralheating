@@ -108,6 +108,7 @@ reads as "every command is being ignored," with no other symptom at all.
 | `hwd` | Hot-water boost duration, in **milliseconds** — only meaningful when `hw` is `on`. `0`, or the key being absent entirely, means "no duration specified"; the Pico falls back to a fixed default (currently 30 minutes) rather than treating that as "boost for zero seconds". Three letters, not the usual two, so it can't be confused with `z1`..`z9`'s shape. |
 | `z1`..`z5` | Per-zone temporary override duration, one line per zone — see "Zone boost" below |
 | `id` | Opaque, fixed-width token identifying this *entire* inbound block (hot water + all 5 zone boosts, as one atomic snapshot — not one id per field) — a zero-padded epoch-millisecond timestamp followed directly by a GUID (no separator), assigned when the block is written (not necessarily an S3/bucket version id — may be *generated from* one, but the Pico shouldn't assume the two are interchangeable) |
+| `ca` | Clock-adjust delta, in whole **seconds** (signed - positive means the Pico's clock is behind and should move forward). `0`, or the key being absent, means "no adjustment known." See "Clock sync" below - unlike every other field here, applying this is never automatic. |
 
 Unknown keys are ignored rather than treated as an error, so the format can
 grow without breaking older firmware.
@@ -195,6 +196,39 @@ Zone numbering is the same `z1`..`z5` used in the outbound table — no
 separate zone-id scheme. Room-name mapping (which zone is the living
 room, etc.) is a display-only concern for whatever's calling this API;
 nothing on the wire or in firmware knows zones by name.
+
+### Clock sync
+
+`ca` carries how many seconds the Pico's own RTC is currently believed to
+be off by - the Lambda computes it from the Pico's own self-reported
+`time` (outbound) against its own clock, converted to UK local time
+(BST/GMT-aware), every time it writes the desired-state document for any
+other reason (a zone boost, a hot-water override - there's no dedicated
+write just for this). It is **not** applied automatically, unlike every
+other field in this table.
+
+**Deliberately a delta, not an absolute time**, for the same reason as
+`z1`..`z5` above: an absolute time would have to be compared against the
+Pico's own hand-set RTC. A delta sidesteps that, and is also robust to
+sitting unconsumed for a while - RTC drift accumulates over weeks, so a
+delta computed from whenever the document was last written for an
+unrelated reason is still a good correction days later.
+
+**Applying it is a deliberate, local, physical action** - the "Sync
+Clock" item under the Pico's own Set Clock menu, never triggered
+remotely. Selecting it arms a 20-second wait for the *next* UDP exchange
+with the hub (reusing the regular heartbeat/desired-state poll already
+happening every second - nothing new is sent to request this); whatever
+`ca` is present in that exchange is applied once, via
+`AddSecondsToDateTime`/`pSetRtc`, exactly as `StartHotWater()` already
+applies a duration to the clock. If nothing arrives within 20 seconds
+(hub/wifi unreachable), the attempt times out without touching the RTC.
+Leaving the menu (Return) while still waiting cancels the attempt the
+same way. This is why `ca` is never auto-applied: a bad or stale value
+pushed down automatically could silently throw off the heating schedule
+(`ProcessHeating`'s time-of-day checks) with nobody at the device to
+notice - requiring a physical button press bounds the blast radius to
+"something someone did just now, standing at the panel."
 
 ## Processing model
 

@@ -12,6 +12,7 @@
 #include "../Common/HeatingStatus.h"
 #include "../Common/HomeScreen.h"
 #include "../Common/DiagnosticScreen.h"
+#include "../Common/SyncClockScreen.h"
 
 #define COMPILED_AT "20261226"
 
@@ -45,6 +46,13 @@
 #define SCREEN_SETTIME      3
 #define SCREEN_OUTPUTTEST   4
 #define SCREEN_DIAGNOSTICS  5
+#define SCREEN_SYNCCLOCK    6
+
+// How long "Sync Clock" waits for the next UDP exchange with the hub before
+// giving up - see QUACK.md's "Clock sync" section. STATUSREPORTCOOKIE's own
+// send/receive cycle runs roughly once a second, so this comfortably covers
+// a few retries without feeling like it hangs.
+#define CLOCKSYNC_TIMEOUT_SECONDS 20
 
 
 // The boiler stops the pump 5 minutes after the boiler stops.
@@ -87,6 +95,24 @@ unsigned char lastAppliedDesiredState[DESIRED_STATE_SIZE];
 // not the duration value itself.
 unsigned char zoneBoostActive[DESIRED_STATE_ZONE_COUNT];
 
+// "Sync Clock" menu state - see QUACK.md's "Clock sync" section. Armed by
+// MENUID_SYNCCLOCK's MENU_SUBMENUENTER, resolved (synced or timed out) by
+// ReportStatusAndProcessDesiredState/the SCREENACTIVITY tick below, and
+// reset back to CLOCKSYNC_IDLE by MENUID_SYNCCLOCK's MENU_SUBMENUEXIT
+// ("Return") - which also cancels a still-pending wait, since leaving the
+// screen is the only cancel gesture this has.
+unsigned char clockSyncState;
+int clockSyncSecondsRemaining;
+// Snapshot of "how long since any packet last arrived" taken the moment the
+// wait was armed - a genuinely fresh response during the wait is detected
+// by this having gone down since, not by desired-state-id changing (a
+// clock-sync-worthy response might easily carry the very same id as the
+// last one, see DesiredStateDocument.ClockAdjustSeconds).
+unsigned long clockSyncArmedSecondsSinceContact;
+long clockSyncAppliedDeltaSeconds;
+DateTimeStruct clockSyncBefore;
+DateTimeStruct clockSyncAfter;
+
 
 // Helpers
 void DisplayMenuOnHardware();
@@ -124,6 +150,7 @@ void STDCALL UserProgram()
     flashDateTime = 0;
     lastInputState = 0;
     lastOutputState = 0;
+    clockSyncState = CLOCKSYNC_IDLE;
 
     // Reset the hot water timing
     provideHotwaterUntil.day = 0;
@@ -259,6 +286,17 @@ void STDCALL Callback(int cookie)
        	   break;
 
        case SCREENACTIVITY :
+           if (clockSyncState == CLOCKSYNC_WAITING)
+           {
+               if (clockSyncSecondsRemaining > 0)
+               {
+                   --clockSyncSecondsRemaining;
+               }
+               else
+               {
+                   clockSyncState = CLOCKSYNC_TIMEDOUT;
+               }
+           }
            RefreshScreen();
            break;
 
@@ -357,6 +395,19 @@ void ClearContentRows()
 void RefreshScreen()
 {
     HeatingStatus status;
+
+    if (currentScreen == SCREEN_SYNCCLOCK)
+    {
+        SyncClockStatus syncStatus;
+        syncStatus.state = clockSyncState;
+        syncStatus.secondsRemaining = clockSyncSecondsRemaining;
+        syncStatus.appliedDeltaSeconds = clockSyncAppliedDeltaSeconds;
+        syncStatus.before = clockSyncBefore;
+        syncStatus.after = clockSyncAfter;
+        SyncClockScreen_Render(screenBuffer, &syncStatus);
+        pWriteDisplayBuffer(screenBuffer);
+        return;
+    }
 
     if (currentScreen != SCREEN_HOME && currentScreen != SCREEN_DIAGNOSTICS)
     {
@@ -800,7 +851,44 @@ void HandleMenuCommand(int menuItem, int eventType)
                 RefreshScreen();
             }
             break;
-               
+
+        case MENUID_SYNCCLOCK :
+            if (eventType == MENU_SUBMENUENTER)
+            {
+                currentScreen = SCREEN_SYNCCLOCK;
+                SyncClockScreen_Reset();
+                clockSyncState = CLOCKSYNC_WAITING;
+                clockSyncSecondsRemaining = CLOCKSYNC_TIMEOUT_SECONDS;
+                pGetSecondsSinceLastPacket(&clockSyncArmedSecondsSinceContact);
+                RefreshScreen();
+            }
+            else if (eventType == MENU_SUBMENUEXIT)
+            {
+                // Leaving the screen cancels a still-pending wait - the
+                // only cancel gesture this has (see QUACK.md's "Clock
+                // sync" section). A no-op if it already resolved.
+                clockSyncState = CLOCKSYNC_IDLE;
+                currentScreen = SCREEN_HOME;
+                RefreshScreen();
+            }
+            break;
+
+        case MENUID_SYNCCLOCK_PAGEUP :
+            if (eventType == MENU_COMMAND)
+            {
+                SyncClockScreen_PageUp();
+                RefreshScreen();
+            }
+            break;
+
+        case MENUID_SYNCCLOCK_PAGEDOWN :
+            if (eventType == MENU_COMMAND)
+            {
+                SyncClockScreen_PageDown();
+                RefreshScreen();
+            }
+            break;
+
         case MENUID_TEST_BOILER :
             if (eventType == MENU_COMMAND)
             {
@@ -1109,14 +1197,41 @@ void ReportStatusAndProcessDesiredState()
     unsigned char parsedDesiredState[DESIRED_STATE_SIZE];
     long parsedZoneBoostDurationsMs[DESIRED_STATE_ZONE_COUNT];
     long parsedHotWaterDurationMs;
-    if (ParseDesiredStateBlock(
+    long parsedClockAdjustSeconds;
+    unsigned char isNewDesiredState = ParseDesiredStateBlock(
         networkBuffer, bootId, lastDesiredStateId,
         parsedDesiredStateId,
         DESIRED_STATE_ID_SIZE,
         parsedDesiredState,
         DESIRED_STATE_SIZE,
         parsedZoneBoostDurationsMs,
-        &parsedHotWaterDurationMs))
+        &parsedHotWaterDurationMs,
+        &parsedClockAdjustSeconds);
+
+    // "Sync Clock" - see QUACK.md's "Clock sync" section. Deliberately
+    // independent of isNewDesiredState above: a response worth treating as
+    // "the hub is reachable" might easily carry the very same
+    // desired-state-id as the last one already applied - ClockAdjustSeconds
+    // is refreshed by the Lambda on every *unrelated* write too (a zone
+    // boost, a hot-water toggle), not just on a fresh id - so gating on "is
+    // this new" the way hot water/zone boosts do would miss most responses.
+    // A packet actually arriving since the wait was armed (not "the id
+    // changed") is the only connectivity signal this needs.
+    if (clockSyncState == CLOCKSYNC_WAITING)
+    {
+        unsigned long secondsSinceContact;
+        pGetSecondsSinceLastPacket(&secondsSinceContact);
+        if (secondsSinceContact < clockSyncArmedSecondsSinceContact)
+        {
+            clockSyncBefore = currentDateTime;
+            AddSecondsToDateTime(&currentDateTime, (int)parsedClockAdjustSeconds, &clockSyncAfter);
+            pSetRtc(&clockSyncAfter);
+            clockSyncAppliedDeltaSeconds = parsedClockAdjustSeconds;
+            clockSyncState = CLOCKSYNC_SYNCED;
+        }
+    }
+
+    if (isNewDesiredState)
     {
         // "none" is the hub not overriding anything - local state (physical
         // button, existing boost timer) is left exactly as it is. Only act
