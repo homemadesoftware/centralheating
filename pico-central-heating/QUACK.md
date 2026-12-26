@@ -44,6 +44,8 @@ Sent periodically (piggybacking on the existing timer-driven heartbeat in
 | `z1`..`z5` | Zone input status — `on`/`off`, one line per zone |
 | `hw` | Hot water actuator status — `on`/`off` (the physical relay; see `hotwater` above) |
 | `o1`..`o6` | Actuator output status — `on`/`off`, one line per actuator |
+| `zb1`..`zb5` | Milliseconds remaining on each zone's boost — `0` if that zone isn't currently boosted. Ground truth read back from this device's own clock at the moment the heartbeat is sent, not a guess by whatever's consuming this field. |
+| `hwb` | Milliseconds remaining on the current hot-water boost — `0` if none is active. Same ground-truth idea as `zb1`..`zb5`. |
 | `version` | Firmware version (`COMPILED_AT` in `CentralHeating.c`) |
 
 Keys and values are both all lower-case, keys in kebab-case, consistently on
@@ -68,6 +70,12 @@ o3 off
 o4 off
 o5 off
 o6 off
+zb1 0
+zb2 0
+zb3 1800000
+zb4 0
+zb5 0
+hwb 0
 ```
 
 (`z6`/`zonenc1`/`zonenc2` are unused inputs per `PicoEntryPoint.c` and aren't
@@ -97,6 +105,7 @@ reads as "every command is being ignored," with no other symptom at all.
 |-----|---------|
 | `bi` | The boot this command targets — must match the Pico's own current `boot-id` (see the outbound table above) for the command to be actionable at all. A mismatch, including a command left over from before the Pico's last reboot, is silently treated as nothing to apply. |
 | `hw` | The state the hub wants applied for hot water — see vocabulary below |
+| `hwd` | Hot-water boost duration, in **milliseconds** — only meaningful when `hw` is `on`. `0`, or the key being absent entirely, means "no duration specified"; the Pico falls back to a fixed default (currently 30 minutes) rather than treating that as "boost for zero seconds". Three letters, not the usual two, so it can't be confused with `z1`..`z9`'s shape. |
 | `z1`..`z5` | Per-zone temporary override duration, one line per zone — see "Zone boost" below |
 | `id` | Opaque, fixed-width token identifying this *entire* inbound block (hot water + all 5 zone boosts, as one atomic snapshot — not one id per field) — a zero-padded epoch-millisecond timestamp followed directly by a GUID (no separator), assigned when the block is written (not necessarily an S3/bucket version id — may be *generated from* one, but the Pico shouldn't assume the two are interchangeable) |
 
@@ -136,6 +145,11 @@ different from "the hub actively wants it off":
 | `none` | The hub isn't overriding anything — hot water is left to the Pico's own local state (physical button, existing boost timer) |
 | `on` | The hub wants hot water boost switched on |
 | `off` | The hub wants hot water boost switched off (e.g. "we think the water is hot enough") |
+
+When `hw` is `on`, `hwd` carries how long to boost for, in milliseconds —
+the same duration-not-timestamp reasoning as `z1`..`z5` below applies here
+too. Omitting it (or sending `0`) falls back to a fixed default rather than
+arming for no time at all.
 
 ### Zone boost
 

@@ -17,7 +17,13 @@
 
 
 #define TEMPERATURE_BUFFER_SIZE     16
-#define NETWORK_BUFFER_SIZE         384
+// Bumped 384 -> 512 when zb1-zb5/hwb were added to the outbound status -
+// the original 384 left only ~16 bytes of worst-case headroom once those
+// 6 lines were counted (fulfilled-state-id's 48-char id plus the rest of
+// the existing fields already used close to 300 of it), which was too
+// tight to silently trust going forward. Matches udp-lambda-bridge's own
+// UDP_MODULE_MAX_RECEIVE_BUFFER (udp_io.h), which was already 512.
+#define NETWORK_BUFFER_SIZE         512
 #define DESIRED_STATE_SIZE          32
 #define DESIRED_STATE_ID_SIZE       64
 #define ISO_DATE_SIZE               20
@@ -1084,33 +1090,49 @@ void ReportStatusAndProcessDesiredState()
     }
 
     pGetUptimeSeconds(&uptimeSeconds);
-    BuildStatus(networkBuffer, NETWORK_BUFFER_SIZE, bootId, uptimeSeconds, isoTimeBuffer, lastInputState, lastOutputState, hotWaterNeeded != 0, COMPILED_AT, temperatureBuffer, lastDesiredStateId);
+
+    long zoneBoostRemainingMs[DESIRED_STATE_ZONE_COUNT];
+    for (int i = 0; i < DESIRED_STATE_ZONE_COUNT; ++i)
+    {
+        long remainingSeconds = IsZoneBoostActive(i) ? SecondsBetweenDateTimes(&currentDateTime, &zoneBoostUntil[i]) : 0;
+        zoneBoostRemainingMs[i] = (remainingSeconds > 0 ? remainingSeconds : 0) * 1000L;
+    }
+
+    long hotWaterBoostRemainingSeconds = hotWaterNeeded ? SecondsBetweenDateTimes(&currentDateTime, &provideHotwaterUntil) : 0;
+    long hotWaterBoostRemainingMs = (hotWaterBoostRemainingSeconds > 0 ? hotWaterBoostRemainingSeconds : 0) * 1000L;
+
+    BuildStatus(networkBuffer, NETWORK_BUFFER_SIZE, bootId, uptimeSeconds, isoTimeBuffer, lastInputState, lastOutputState, hotWaterNeeded != 0, COMPILED_AT, temperatureBuffer, lastDesiredStateId, zoneBoostRemainingMs, hotWaterBoostRemainingMs);
     pSendNetworkPacket(networkBuffer);
     pReadLastNetworkPacket(networkBuffer, NETWORK_BUFFER_SIZE);
 
     unsigned char parsedDesiredStateId[DESIRED_STATE_ID_SIZE];
     unsigned char parsedDesiredState[DESIRED_STATE_SIZE];
     long parsedZoneBoostDurationsMs[DESIRED_STATE_ZONE_COUNT];
+    long parsedHotWaterDurationMs;
     if (ParseDesiredStateBlock(
         networkBuffer, bootId, lastDesiredStateId,
         parsedDesiredStateId,
         DESIRED_STATE_ID_SIZE,
         parsedDesiredState,
         DESIRED_STATE_SIZE,
-        parsedZoneBoostDurationsMs))
+        parsedZoneBoostDurationsMs,
+        &parsedHotWaterDurationMs))
     {
         // "none" is the hub not overriding anything - local state (physical
         // button, existing boost timer) is left exactly as it is. Only act
         // when this differs from what was last actually applied - the whole
         // document gets reprocessed on every write, including ones that
         // didn't touch this field at all, so without this check an
-        // unrelated write would keep re-arming a fresh 30 minutes of hot
-        // water.
+        // unrelated write would keep re-arming a fresh dose of hot water.
         if (strcmp(parsedDesiredState, lastAppliedDesiredState) != 0)
         {
             if (strcmp(parsedDesiredState, "on") == 0)
             {
-                StartHotWater(30 * 60);
+                // parsedHotWaterDurationMs of 0 means the hub didn't send an
+                // "hwd" line at all (an older/un-upgraded document) - fall
+                // back to the same 30 minutes this always used before "hwd"
+                // existed, rather than arming for zero seconds.
+                StartHotWater(parsedHotWaterDurationMs > 0 ? (int)(parsedHotWaterDurationMs / 1000) : 30 * 60);
             }
             else if (strcmp(parsedDesiredState, "off") == 0)
             {

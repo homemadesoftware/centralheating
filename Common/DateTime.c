@@ -4,45 +4,26 @@
 #include "../Common/DateTime.h"
 
 
+int IsLeapYear(int year)
+{
+    return ((!(year % 4) && (year % 100)) || !(year % 400));
+}
+
+int DaysInMonthForYear(int year, int month)
+{
+    static const int daysInMonth[] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+
+    if (month == 2 && IsLeapYear(year))
+    {
+        return 29;
+    }
+    return daysInMonth[month - 1];
+}
+
 // Gets the number of days in a month for a given year
 int GetNumDaysInMonth(DateTimeStruct* pdt)
 {
-    int year = pdt->year + 2000;
-    switch (pdt->month)
-    {
-    case 1 :   // Jan
-        return 31;
-    case 2 :   // Feb
-        if ((!(year % 4) && (year % 100)) || !(year % 400))
-        {
-            return 29;
-        }
-        else
-        {
-            return 28;
-        }
-    case 3 :   // Mar
-        return 31;
-    case 4 :   // Apr
-        return 30;
-    case 5 :   // May
-        return 31;
-    case 6 :   // Jun
-        return 30;
-    case 7 :   // Jul 
-        return 31;
-    case 8 :   // Aug
-        return 30;
-    case 9 :   // Sep
-        return 30;
-    case 10 :  // Oct
-        return 30;
-    case 11 :  // Nov
-        return 30;
-    case 12 :  // Dec
-        return 31;
-    }
-    return -1;
+    return DaysInMonthForYear(pdt->year + 2000, pdt->month);
 }
 
 
@@ -137,6 +118,43 @@ void AddSecondsToDateTime(DateTimeStruct* pdt, int seconds, DateTimeStruct* resu
             }
         }
     }
+}
+
+// Days from a fixed epoch (2000-01-01) to the given date - a proper
+// calendar day-count (full years, then full months within the final
+// year, then the day-of-month), not a "same day" shortcut, so it stays
+// correct across a month/year boundary too.
+long DaysSinceEpoch(DateTimeStruct* pdt)
+{
+    int year = pdt->year + 2000;
+    long days = 0;
+    int y, m;
+
+    for (y = 2000; y < year; ++y)
+    {
+        days += IsLeapYear(y) ? 366 : 365;
+    }
+
+    for (m = 1; m < pdt->month; ++m)
+    {
+        days += DaysInMonthForYear(year, m);
+    }
+
+    return days + (pdt->day - 1);
+}
+
+// Seconds from "from" to "to" - negative if "to" is before "from". There
+// was previously no way to measure the *size* of a gap between two
+// DateTimeStructs at all (CompareDateTime only returns a sign,
+// AddSecondsToDateTime only adds forward) - needed for things like "how
+// many seconds are left on this boost," which AddSecondsToDateTime
+// cannot answer on its own.
+long SecondsBetweenDateTimes(DateTimeStruct* from, DateTimeStruct* to)
+{
+    long fromTotal = DaysSinceEpoch(from) * 86400L + from->hours * 3600L + from->minutes * 60L + from->seconds;
+    long toTotal = DaysSinceEpoch(to) * 86400L + to->hours * 3600L + to->minutes * 60L + to->seconds;
+
+    return toTotal - fromTotal;
 }
 
 // Returns <0 if dt1<dt2, 0 if they are equal and >0 if dt1>dt2
