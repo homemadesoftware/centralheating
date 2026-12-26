@@ -302,6 +302,21 @@ namespace CentralHeatingEmulator
             long rtcVal = long.Parse(txtRtcInternal.Text);
             DateTime dt = DateTime.FromFileTime(rtcVal).AddSeconds(-driftSeconds);
             txtRtcInternal.Text = dt.ToFileTime().ToString();
+
+            // ca needs to reflect the drift immediately, not just whenever a
+            // hot-water/zone-boost button happens to rebuild the block next.
+            RebuildDesiredStateText();
+        }
+
+        // Mirrors the real Lambda's ClockSync.ComputeAdjustSeconds, but
+        // against this machine's own clock instead of a Europe/London
+        // conversion - there's no UTC/DST translation to do here, since both
+        // "real" and simulated-RTC times are already wall-clock local.
+        private long ComputeDriftSeconds()
+        {
+            long rtcVal = long.Parse(txtRtcInternal.Text);
+            DateTime picoTime = DateTime.FromFileTime(rtcVal);
+            return (long)Math.Round((DateTime.Now - picoTime).TotalSeconds);
         }
 
         private void GetRtc(ref DateTimeStruct dts)
@@ -452,6 +467,7 @@ namespace CentralHeatingEmulator
             {
                 text.Append("z").Append(i + 1).Append(' ').Append(zoneBoostDurationMs[i]).Append("\r\n");
             }
+            text.Append("ca ").Append(ComputeDriftSeconds()).Append("\r\n");
             text.Append("id ").Append(GenerateDesiredStateId()).Append("\r\n");
             txtDesiredState.Text = text.ToString();
         }
