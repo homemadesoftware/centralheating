@@ -144,6 +144,8 @@ function renderDiagnostics() {
     `boot-id: ${latestStatus["boot-id"] ?? "—"}`,
     `fulfilled-state-id: ${latestStatus["fulfilled-state-id"] ?? "—"}`,
     `uptime: ${latestStatus.uptime ? `${Math.round(latestStatus.uptime / 60)}m` : "—"}`,
+    `time (pico's own clock): ${status("time")}`,
+    `received_at (server's clock): ${latestStatus.received_at ?? "—"}`,
     "",
     "zones (thermostat input):",
     `  z1: ${status("z1")}  z2: ${status("z2")}  z3: ${status("z3")}  z4: ${status("z4")}  z5: ${status("z5")}`,
@@ -155,9 +157,12 @@ function renderDiagnostics() {
     "bucket (desired state):",
     `  id: ${desiredState.id ?? "—"}`,
     `  boot-id: ${desiredState.boot_id ?? "—"}`,
-    `  hw: ${desiredState.hw ?? "—"} (hwd ${desiredState.hwd ?? 0}ms)`,
-    `  z1: ${desiredState.z1 ?? 0}ms  z2: ${desiredState.z2 ?? 0}ms  z3: ${desiredState.z3 ?? 0}ms`,
-    `  z4: ${desiredState.z4 ?? 0}ms  z5: ${desiredState.z5 ?? 0}ms`,
+    `  hw: ${desiredState.hw ?? "—"} (hwd ${desiredState.hwd ?? 0}ms, requested ${desiredState.hw_requested_at ?? "—"})`,
+    `  z1: ${desiredState.z1 ?? 0}ms (requested ${desiredState.z1_requested_at ?? "—"})`,
+    `  z2: ${desiredState.z2 ?? 0}ms (requested ${desiredState.z2_requested_at ?? "—"})`,
+    `  z3: ${desiredState.z3 ?? 0}ms (requested ${desiredState.z3_requested_at ?? "—"})`,
+    `  z4: ${desiredState.z4 ?? 0}ms (requested ${desiredState.z4_requested_at ?? "—"})`,
+    `  z5: ${desiredState.z5 ?? 0}ms (requested ${desiredState.z5_requested_at ?? "—"})`,
   ];
   elDiagnosticsMeta.textContent = lines.join("\n");
 }
