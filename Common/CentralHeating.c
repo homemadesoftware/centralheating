@@ -105,19 +105,13 @@ unsigned char lastAppliedDesiredState[DESIRED_STATE_SIZE];
 unsigned char zoneBoostActive[DESIRED_STATE_ZONE_COUNT];
 
 // "Sync Clock" menu state - see QUACK.md's "Clock sync" section. Armed by
-// MENUID_SYNCCLOCK's MENU_SUBMENUENTER, resolved (synced or timed out) by
+// MENUID_SYNCCLOCK's MENU_SUBMENUENTER, resolved (synced or rejected) by
 // ReportStatusAndProcessDesiredState/the SCREENACTIVITY tick below, and
 // reset back to CLOCKSYNC_IDLE by MENUID_SYNCCLOCK's MENU_SUBMENUEXIT
 // ("Return") - which also cancels a still-pending wait, since leaving the
 // screen is the only cancel gesture this has.
 unsigned char clockSyncState;
 int clockSyncSecondsRemaining;
-// Snapshot of "how long since any packet last arrived" taken the moment the
-// wait was armed - a genuinely fresh response during the wait is detected
-// by this having gone down since, not by desired-state-id changing (a
-// clock-sync-worthy response might easily carry the very same id as the
-// last one, see DesiredStateDocument.ClockAdjustSeconds).
-unsigned long clockSyncArmedSecondsSinceContact;
 long clockSyncAppliedDeltaSeconds;
 DateTimeStruct clockSyncBefore;
 DateTimeStruct clockSyncAfter;
@@ -314,7 +308,12 @@ void STDCALL Callback(int cookie)
                }
                else
                {
-                   clockSyncState = CLOCKSYNC_TIMEDOUT;
+                   // clockSyncRejectReason already holds whatever
+                   // DecideClockSyncAction last decided, from this same
+                   // tick cycle in ReportStatusAndProcessDesiredState - no
+                   // separate "no response at all" case, since that's
+                   // already covered by hasSeenAnyDesiredState.
+                   clockSyncState = CLOCKSYNC_REJECTED;
                }
            }
            RefreshScreen();
@@ -880,7 +879,11 @@ void HandleMenuCommand(int menuItem, int eventType)
                 SyncClockScreen_Reset();
                 clockSyncState = CLOCKSYNC_WAITING;
                 clockSyncSecondsRemaining = CLOCKSYNC_TIMEOUT_SECONDS;
-                pGetSecondsSinceLastPacket(&clockSyncArmedSecondsSinceContact);
+                // In case the 20s countdown somehow reaches zero before
+                // ReportStatusAndProcessDesiredState has run even once -
+                // vanishingly unlikely (both tick every ~1s), but this
+                // keeps the displayed reason sensible either way.
+                clockSyncRejectReason = CLOCKSYNC_REJECT_TOOOLD;
                 RefreshScreen();
             }
             else if (eventType == MENU_SUBMENUEXIT)
@@ -1241,46 +1244,43 @@ void ReportStatusAndProcessDesiredState()
         hasSeenAnyDesiredState = 1;
     }
 
-    // "Sync Clock" - see QUACK.md's "Clock sync" section. The connectivity
-    // check (secondsSinceContact) is deliberately independent of
-    // isNewDesiredState above: a response worth treating as "the hub is
-    // reachable" might easily carry the very same desired-state-id as the
-    // last one already applied - ClockAdjustSeconds is refreshed by the
-    // Lambda on every *unrelated* write too (a zone boost, a hot-water
-    // toggle), not just on a fresh id - so gating connectivity on "is this
-    // new" the way hot water/zone boosts do would miss most responses. A
-    // packet actually arriving since the wait was armed (not "the id
-    // changed") is the only connectivity signal this needs. Once a response
-    // is in hand, DecideClockSyncAction decides whether its data is actually
-    // usable (fresh enough, not already consumed).
+    // "Sync Clock" - see QUACK.md's "Clock sync" section. Evaluated on
+    // every tick while waiting, against whatever the most recent exchange
+    // parsed - there's no separate "has a packet actually arrived since
+    // arming" gate, since that turned out to be unreliable (packets arrive
+    // roughly once a second continuously regardless of content, so "has it
+    // gone down since arming" was really just comparing two numbers that
+    // are almost always both ~0) and also unnecessary: hasSeenAnyDesiredState
+    // already covers "nothing's ever come through at all", and the id/age
+    // checks already cover staleness, without needing a fresh-packet signal
+    // on top. A rejection doesn't end the wait immediately - it keeps
+    // retrying, so an unrelated write landing mid-wait (e.g. a zone boost
+    // toggled elsewhere while this screen is open) can still flip the
+    // result to PROCEED before the 20s is up. If it never does, the
+    // SCREENACTIVITY tick below shows whatever reason was last recorded
+    // here once the countdown runs out.
     if (clockSyncState == CLOCKSYNC_WAITING)
     {
-        unsigned long secondsSinceContact;
-        pGetSecondsSinceLastPacket(&secondsSinceContact);
-        if (secondsSinceContact < clockSyncArmedSecondsSinceContact)
-        {
-            unsigned char decision = DecideClockSyncAction(
-                uptimeSeconds,
-                lastDesiredStateIdChangedAtUptimeSeconds,
-                hasSeenAnyDesiredState,
-                CLOCKSYNC_MAX_DATA_AGE_SECONDS,
-                parsedDesiredStateId,
-                lastSyncedDesiredStateId);
+        unsigned char decision = DecideClockSyncAction(
+            uptimeSeconds,
+            lastDesiredStateIdChangedAtUptimeSeconds,
+            hasSeenAnyDesiredState,
+            CLOCKSYNC_MAX_DATA_AGE_SECONDS,
+            parsedDesiredStateId,
+            lastSyncedDesiredStateId);
 
-            if (decision == CLOCKSYNC_PROCEED)
-            {
-                clockSyncBefore = currentDateTime;
-                AddSecondsToDateTime(&currentDateTime, (int)parsedClockAdjustSeconds, &clockSyncAfter);
-                pSetRtc(&clockSyncAfter);
-                clockSyncAppliedDeltaSeconds = parsedClockAdjustSeconds;
-                strcpy(lastSyncedDesiredStateId, parsedDesiredStateId);
-                clockSyncState = CLOCKSYNC_SYNCED;
-            }
-            else
-            {
-                clockSyncRejectReason = decision;
-                clockSyncState = CLOCKSYNC_REJECTED;
-            }
+        if (decision == CLOCKSYNC_PROCEED)
+        {
+            clockSyncBefore = currentDateTime;
+            AddSecondsToDateTime(&currentDateTime, (int)parsedClockAdjustSeconds, &clockSyncAfter);
+            pSetRtc(&clockSyncAfter);
+            clockSyncAppliedDeltaSeconds = parsedClockAdjustSeconds;
+            strcpy(lastSyncedDesiredStateId, parsedDesiredStateId);
+            clockSyncState = CLOCKSYNC_SYNCED;
+        }
+        else
+        {
+            clockSyncRejectReason = decision;
         }
     }
 

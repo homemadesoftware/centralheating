@@ -47,9 +47,6 @@ static void BuildLine(char* out, int lineIndex, const SyncClockStatus* status)
                 case CLOCKSYNC_SYNCED:
                     snprintf(out, DISPLAY_COLS + 1, "Synced OK");
                     break;
-                case CLOCKSYNC_TIMEDOUT:
-                    snprintf(out, DISPLAY_COLS + 1, "No response");
-                    break;
                 case CLOCKSYNC_REJECTED:
                     snprintf(out, DISPLAY_COLS + 1, "Not synced");
                     break;
@@ -60,10 +57,6 @@ static void BuildLine(char* out, int lineIndex, const SyncClockStatus* status)
             if (status->state == CLOCKSYNC_SYNCED)
             {
                 snprintf(out, DISPLAY_COLS + 1, "Delta: %+lds", status->appliedDeltaSeconds);
-            }
-            else if (status->state == CLOCKSYNC_TIMEDOUT)
-            {
-                snprintf(out, DISPLAY_COLS + 1, "Timed out - try again");
             }
             else if (status->state == CLOCKSYNC_REJECTED)
             {
