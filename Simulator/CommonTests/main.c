@@ -128,6 +128,14 @@ static void TestAddSecondsToDateTime_RoundTripsThroughSecondsBetween(void)
     DateTimeStruct to2;
     AddSecondsToDateTime(&from2, 2 * 86400, &to2);
     ExpectEqLong(SecondsBetweenDateTimes(&from2, &to2), 2L * 86400L, "round-trip crossing a leap-year Feb 29");
+
+    // Sync Clock can hand AddSecondsToDateTime a negative delta (the Pico
+    // running ahead of real time) - this used to be a silent no-op since
+    // the function only ever had a forward loop.
+    DateTimeStruct from3 = MakeDateTime(26, 12, 26, 0, 5, 0);
+    DateTimeStruct to3;
+    AddSecondsToDateTime(&from3, -5045, &to3);
+    ExpectEqLong(SecondsBetweenDateTimes(&from3, &to3), -5045L, "AddSecondsToDateTime round-trips a negative delta, crossing midnight backwards");
 }
 
 static void TestGetNumDaysInMonth(void)
