@@ -149,10 +149,23 @@ public static class Routes
     // a phone app has no reason to hand-parse QUACK wire text. Uses the
     // same app-facing API key as MapSetDesiredState below (see
     // infrastructure/apigateway.tf's "app" API).
+    //
+    // Also nests the current desired-state document (what's actually
+    // requested right now) under "desired-state" - deliberately the same
+    // response as the status row (what the Pico last reported), not a
+    // separate route, so the PWA's diagnostics panel can show both without
+    // a second poll or a second apigateway.tf route. These are two
+    // genuinely different sources of truth (see
+    // DesiredStateDocument.ObservedDesiredStateId) - callers should treat
+    // them as such, not merge them.
     private static void MapLatestStatus(WebApplication app)
     {
         var tableName = Environment.GetEnvironmentVariable("STATUS_TABLE_NAME")
             ?? throw new InvalidOperationException("STATUS_TABLE_NAME environment variable is required.");
+        var bucket = Environment.GetEnvironmentVariable("DESIRED_STATE_BUCKET")
+            ?? throw new InvalidOperationException("DESIRED_STATE_BUCKET environment variable is required.");
+        var key = Environment.GetEnvironmentVariable("DESIRED_STATE_KEY")
+            ?? throw new InvalidOperationException("DESIRED_STATE_KEY environment variable is required.");
 
         app.MapGet("/status/latest", async () =>
         {
@@ -175,7 +188,33 @@ public static class Routes
 
             // Every attribute is either S or N (see MapStatusIngest) and
             // both are string-typed in the SDK, so this loses nothing.
-            var fields = response.Items[0].ToDictionary(pair => pair.Key, pair => pair.Value.S ?? pair.Value.N);
+            var fields = response.Items[0].ToDictionary(pair => pair.Key, pair => (object?)(pair.Value.S ?? pair.Value.N));
+
+            DesiredStateDocument desiredState;
+            try
+            {
+                var existing = await S3.GetObjectAsync(bucket, key);
+                using var reader = new StreamReader(existing.ResponseStream);
+                desiredState = DesiredStateDocument.Parse(await reader.ReadToEndAsync());
+            }
+            catch (AmazonS3Exception ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                desiredState = new DesiredStateDocument();
+            }
+
+            fields["desired-state"] = new
+            {
+                id = desiredState.ObservedDesiredStateId,
+                boot_id = desiredState.BootId,
+                hw = desiredState.HotWater,
+                hwd = desiredState.HotWaterDurationMs,
+                z1 = desiredState.ZoneBoostDurationMs[0],
+                z2 = desiredState.ZoneBoostDurationMs[1],
+                z3 = desiredState.ZoneBoostDurationMs[2],
+                z4 = desiredState.ZoneBoostDurationMs[3],
+                z5 = desiredState.ZoneBoostDurationMs[4],
+            };
+
             return Results.Json(fields);
         });
     }

@@ -3,17 +3,19 @@
 // even available, so an unchanged CACHE_NAME here means a stale app.js/
 // index.html stays cached forever on returning devices, however many times
 // the Lambda gets redeployed.
-const CACHE_NAME = "central-heating-shell-v4";
+const CACHE_NAME = "central-heating-shell-v5";
 const SHELL_FILES = [
+  // The toad images are inlined as base64 data: URIs directly in
+  // index.html ("./" below) rather than served as separate files - see its
+  // <img src="data:image/webp;base64,...">. This sidesteps API Gateway's
+  // REST-API binary-content gotcha (see apigateway.tf's
+  // binary_media_types) entirely for these two, rather than depending on
+  // that Terraform change having actually been applied yet.
   "./",
   "app.js",
   "manifest.json",
   "icons/icon-192.png",
   "icons/icon-512.png",
-  "images/toad-shower.webp",
-  "images/toad-shower.png",
-  "images/toad-radiator.webp",
-  "images/toad-radiator.png",
 ];
 
 self.addEventListener("install", (event) => {

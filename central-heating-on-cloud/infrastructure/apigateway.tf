@@ -189,6 +189,14 @@ resource "aws_api_gateway_usage_plan_key" "read" {
 
 resource "aws_api_gateway_rest_api" "app" {
   name = "${var.service_name}-app"
+
+  # Without this, a REST API's Lambda-proxy integration mangles any
+  # response whose Content-Type matches one of these - API Gateway passes
+  # it through as if it were UTF-8 text regardless of isBase64Encoded,
+  # corrupting the bytes. Affects every image wwwroot serves (icons, the
+  # toad artwork) via the web proxy below, not just the app's own JSON
+  # routes, which are untouched since application/json isn't in this list.
+  binary_media_types = ["image/png", "image/webp", "image/jpeg", "image/x-icon", "image/svg+xml"]
 }
 
 resource "aws_api_gateway_resource" "status_latest" {
@@ -261,6 +269,7 @@ resource "aws_api_gateway_deployment" "app" {
   # See the write-side deployment above for why .uri is included, not just .id.
   triggers = {
     redeployment = sha1(jsonencode([
+      aws_api_gateway_rest_api.app.binary_media_types,
       aws_api_gateway_resource.status_latest_child.id,
       aws_api_gateway_method.status_latest_get.id,
       aws_api_gateway_integration.status_latest_get.id,
