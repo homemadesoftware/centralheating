@@ -208,11 +208,17 @@ public static class Routes
                 boot_id = desiredState.BootId,
                 hw = desiredState.HotWater,
                 hwd = desiredState.HotWaterDurationMs,
+                hw_requested_at = desiredState.HotWaterRequestedAtUtc,
                 z1 = desiredState.ZoneBoostDurationMs[0],
                 z2 = desiredState.ZoneBoostDurationMs[1],
                 z3 = desiredState.ZoneBoostDurationMs[2],
                 z4 = desiredState.ZoneBoostDurationMs[3],
                 z5 = desiredState.ZoneBoostDurationMs[4],
+                z1_requested_at = desiredState.ZoneBoostRequestedAtUtc[0],
+                z2_requested_at = desiredState.ZoneBoostRequestedAtUtc[1],
+                z3_requested_at = desiredState.ZoneBoostRequestedAtUtc[2],
+                z4_requested_at = desiredState.ZoneBoostRequestedAtUtc[3],
+                z5_requested_at = desiredState.ZoneBoostRequestedAtUtc[4],
             };
 
             return Results.Json(fields);
