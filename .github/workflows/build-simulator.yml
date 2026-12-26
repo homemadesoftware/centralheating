@@ -33,3 +33,6 @@ jobs:
 
       - name: Build
         run: msbuild Simulator/CentralHeatingEmulator.sln /p:Configuration=Debug /p:Platform=x86 /m
+
+      - name: Run Common unit tests
+        run: Simulator/Debug/CommonTests.exe
