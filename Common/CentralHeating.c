@@ -97,7 +97,6 @@ unsigned char bootId[BOOT_ID_SIZE];
 // cancelled would get silently re-armed by every later, unrelated write
 // (another zone's boost, a hot-water toggle, ...), since its stored duration
 // is still sitting there non-zero.
-unsigned char lastAppliedDesiredState[DESIRED_STATE_SIZE];
 // Only the zero/non-zero transition matters - a zone that's already boosted
 // ignores further boost requests for itself (no extending/re-arming), and
 // only a genuine 0 -> non-zero edge arms it. So this just tracks that edge,
@@ -183,7 +182,6 @@ void STDCALL UserProgram()
         ResetDateTime(&zoneBoostUntil[i]);
         zoneBoostActive[i] = 0;
     }
-    lastAppliedDesiredState[0] = 0;
 
 
     // Stuff screen with blanks
@@ -1287,26 +1285,24 @@ void ReportStatusAndProcessDesiredState()
     if (isNewDesiredState)
     {
         // "none" is the hub not overriding anything - local state (physical
-        // button, existing boost timer) is left exactly as it is. Only act
-        // when this differs from what was last actually applied - the whole
-        // document gets reprocessed on every write, including ones that
-        // didn't touch this field at all, so without this check an
-        // unrelated write would keep re-arming a fresh dose of hot water.
-        if (strcmp(parsedDesiredState, lastAppliedDesiredState) != 0)
+        // button, existing boost timer) is left exactly as it is. This
+        // checks hotWaterNeeded (the actual, self-expiring state), not a
+        // stored copy of the last-requested string - the same bug zone
+        // boost already had (see IsZoneBoostActive()'s comment below): a
+        // boost that already finished on its own left the stored string at
+        // "on" forever, so the next genuine "on" request was silently
+        // ignored as a no-op rather than re-arming it.
+        if (strcmp(parsedDesiredState, "on") == 0 && !hotWaterNeeded)
         {
-            if (strcmp(parsedDesiredState, "on") == 0)
-            {
-                // parsedHotWaterDurationMs of 0 means the hub didn't send an
-                // "hwd" line at all (an older/un-upgraded document) - fall
-                // back to the same 30 minutes this always used before "hwd"
-                // existed, rather than arming for zero seconds.
-                StartHotWater(parsedHotWaterDurationMs > 0 ? (int)(parsedHotWaterDurationMs / 1000) : 30 * 60);
-            }
-            else if (strcmp(parsedDesiredState, "off") == 0)
-            {
-                StopHotWater();
-            }
-            strcpy(lastAppliedDesiredState, parsedDesiredState);
+            // parsedHotWaterDurationMs of 0 means the hub didn't send an
+            // "hwd" line at all (an older/un-upgraded document) - fall
+            // back to the same 30 minutes this always used before "hwd"
+            // existed, rather than arming for zero seconds.
+            StartHotWater(parsedHotWaterDurationMs > 0 ? (int)(parsedHotWaterDurationMs / 1000) : 30 * 60);
+        }
+        else if (strcmp(parsedDesiredState, "off") == 0 && hotWaterNeeded)
+        {
+            StopHotWater();
         }
 
         // Each zone-boost-N is a duration applied once, right now, off this
